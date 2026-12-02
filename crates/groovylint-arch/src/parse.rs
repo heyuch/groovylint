@@ -12,8 +12,8 @@ use toml::map::Map;
 use crate::error::{ParseError, Result};
 use crate::model::{
     AnnotationArgument, ArchConfig, ClassKind, ClassPredicate, ClassTarget, Constraint, Count,
-    DependencyRef, FieldPredicate, MemberKind, MemberPredicate, MethodPredicate, MethodTarget,
-    Modifier, ModulePredicate, ModuleTarget, Must, PackagePredicate, PackageTarget, ParamPredicate,
+    FieldPredicate, MemberKind, MemberPredicate, MethodPredicate, MethodTarget, Modifier,
+    ModulePredicate, ModuleTarget, Must, PackagePredicate, PackageTarget, ParamPredicate,
     PatternList, ProjectConfig, Rule, Severity, SourceSet, Target, TargetRef, TargetType,
     TypeValue, Visibility,
 };
@@ -332,7 +332,6 @@ fn parse_constraint(key: &str, value: Value, path: &str) -> Result<Constraint> {
     match key {
         "dependOnlyOn" => Ok(Constraint::DependOnlyOn(parse_dependencies(value, path)?)),
         "notDependOn" => Ok(Constraint::NotDependOn(parse_dependencies(value, path)?)),
-        "visible" => Ok(Constraint::Visible(parse_dependencies(value, path)?)),
         "annotatedWith" => Ok(Constraint::AnnotatedWith(parse_strings(value, path)?)),
         "notAnnotatedWith" => Ok(Constraint::NotAnnotatedWith(parse_strings(value, path)?)),
         "annotationArgument" => Ok(Constraint::AnnotationArgument(parse_annotation_argument(
@@ -514,33 +513,25 @@ fn parse_usize_text(text: &str, path: &str) -> Result<usize> {
         .map_err(|_| ParseError::new(path, format!("invalid non-negative integer `{text}`")))
 }
 
-fn parse_dependencies(value: Value, path: &str) -> Result<Vec<DependencyRef>> {
+fn parse_dependencies(value: Value, path: &str) -> Result<Vec<TargetRef>> {
     let mut dependencies = Vec::new();
     for (index, value) in as_array(value, path)?.into_iter().enumerate() {
         let item = format!("{path}[{index}]");
         let text = as_string(value, &item)?;
-        if text == "none" {
-            dependencies.push(DependencyRef::None);
-            continue;
-        }
-        let (kind, rest) = if let Some(rest) = text.strip_prefix("self:") {
-            ("self", rest)
-        } else if let Some(rest) = text.strip_prefix("any:") {
-            ("any", rest)
-        } else if let Some(rest) = text.strip_prefix("other:") {
-            ("other", rest)
-        } else {
-            ("any", text.as_str())
-        };
-        if rest.is_empty() {
+        if text.is_empty() {
             return Err(ParseError::new(item, "dependency target must not be empty"));
         }
-        let target = TargetRef::Named(rest.to_string());
-        dependencies.push(match kind {
-            "self" => DependencyRef::Self_(target),
-            "other" => DependencyRef::Other(target),
-            _ => DependencyRef::Any(target),
-        });
+        if text.contains(':')
+            && text
+                .split_once(':')
+                .is_some_and(|(prefix, _)| matches!(prefix, "self" | "any" | "other" | "none"))
+        {
+            return Err(ParseError::new(
+                item,
+                "`self:` / `any:` / `other:` prefixes were removed; name the target instead",
+            ));
+        }
+        dependencies.push(TargetRef::Named(text));
     }
     Ok(dependencies)
 }
@@ -973,35 +964,19 @@ fn validate_refs(
 
 fn validate_constraint(constraint: &Constraint, config: &ArchConfig, path: &str) -> Result<()> {
     match constraint {
-        Constraint::DependOnlyOn(dependencies)
-        | Constraint::NotDependOn(dependencies)
-        | Constraint::Visible(dependencies) => {
-            for dependency in dependencies {
-                match dependency {
-                    DependencyRef::None => {
-                        if !matches!(constraint, Constraint::Visible(_)) {
-                            return Err(ParseError::new(
-                                format!("{path}.visible"),
-                                "`none` is only valid in visible",
-                            ));
-                        }
-                    }
-                    DependencyRef::Any(reference)
-                    | DependencyRef::Self_(reference)
-                    | DependencyRef::Other(reference) => {
-                        let TargetRef::Named(name) = reference else {
-                            return Err(ParseError::new(
-                                path,
-                                "dependency targets must be named, not inline",
-                            ));
-                        };
-                        if !config.targets.contains_key(name) {
-                            return Err(ParseError::new(
-                                path,
-                                format!("unknown target name `{name}`"),
-                            ));
-                        }
-                    }
+        Constraint::DependOnlyOn(dependencies) | Constraint::NotDependOn(dependencies) => {
+            for reference in dependencies {
+                let TargetRef::Named(name) = reference else {
+                    return Err(ParseError::new(
+                        path,
+                        "dependency targets must be named, not inline",
+                    ));
+                };
+                if !config.targets.contains_key(name) {
+                    return Err(ParseError::new(
+                        path,
+                        format!("unknown target name `{name}`"),
+                    ));
                 }
             }
         }
@@ -1061,7 +1036,6 @@ fn constraint_allowed(constraint: &Constraint, target_type: TargetType) -> bool 
                 TargetType::Module | TargetType::Package | TargetType::Class
             )
         }
-        Constraint::Visible(_) => target_type == TargetType::Package,
         Constraint::AnnotatedWith(_)
         | Constraint::NotAnnotatedWith(_)
         | Constraint::AnnotationArgument(_) => {
@@ -1087,7 +1061,6 @@ fn constraint_name(constraint: &Constraint) -> &'static str {
     match constraint {
         Constraint::DependOnlyOn(_) => "dependOnlyOn",
         Constraint::NotDependOn(_) => "notDependOn",
-        Constraint::Visible(_) => "visible",
         Constraint::AnnotatedWith(_) => "annotatedWith",
         Constraint::NotAnnotatedWith(_) => "notAnnotatedWith",
         Constraint::AnnotationArgument(_) => "annotationArgument",

@@ -1,6 +1,6 @@
 use groovylint_arch::{
-    ClassKind, ClassPredicate, ClassTarget, Constraint, Count, DependencyRef, FieldPredicate,
-    Severity, SourceSet, Target, TargetRef, TargetType, parse,
+    ClassKind, ClassPredicate, ClassTarget, Constraint, Count, FieldPredicate, Severity, SourceSet,
+    Target, TargetRef, TargetType, parse,
 };
 
 const CONFIG: &str = r#"
@@ -26,7 +26,7 @@ target = "domain-class"
 because = "domain only depends on itself"
 
 [rule.must]
-dependOnlyOn = ["self:domain-module", "any:domain-module"]
+dependOnlyOn = ["domain-module"]
 notDependOn = ["web"]
 
 [[rule]]
@@ -136,7 +136,7 @@ fn parses_revised_targets_and_rules() {
 }
 
 #[test]
-fn parses_dependency_prefixes() {
+fn parses_dependency_targets() {
     let config = parse(CONFIG).expect("configuration parses");
     let Constraint::DependOnlyOn(dependencies) = config.rules[0]
         .must
@@ -147,8 +147,8 @@ fn parses_dependency_prefixes() {
     else {
         panic!("expected dependOnlyOn");
     };
-    assert!(matches!(dependencies[0], DependencyRef::Self_(_)));
-    assert!(matches!(dependencies[1], DependencyRef::Any(_)));
+    assert_eq!(dependencies.len(), 1);
+    assert!(matches!(&dependencies[0], TargetRef::Named(name) if name == "domain-module"));
     assert!(matches!(
         &config.rules[1].must.constraints[0],
         Constraint::NotAnnotatedWith(_)
@@ -215,6 +215,38 @@ must = { counts = { domain = ">=1" } }
     )
     .expect_err("counts on class");
     assert!(error.to_string().contains("not valid"));
+}
+
+#[test]
+fn rejects_removed_dependency_prefixes_and_visible() {
+    let error = parse(
+        r#"
+version = 1
+[targets]
+domain-module = { type = "module", name = "*-domain" }
+domain-class = { type = "class", in = "domain-module" }
+[[rule]]
+id = "prefixed"
+target = "domain-class"
+must = { dependOnlyOn = ["self:domain-module"] }
+"#,
+    )
+    .expect_err("removed prefix");
+    assert!(error.to_string().contains("were removed"), "{error}");
+
+    let error = parse(
+        r#"
+version = 1
+[targets]
+domain-module = { type = "module", name = "*-domain" }
+[[rule]]
+id = "still-visible"
+target = "domain-module"
+must = { visible = ["domain-module"] }
+"#,
+    )
+    .expect_err("visible is gone");
+    assert!(error.to_string().contains("unknown constraint"), "{error}");
 }
 
 #[test]

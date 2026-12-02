@@ -111,11 +111,9 @@ fn target_requirements(target: &Target) -> FactPlan {
 
 fn constraint_requirements(constraint: &Constraint) -> FactPlan {
     match constraint {
-        Constraint::DependOnlyOn(_) | Constraint::NotDependOn(_) | Constraint::Visible(_) => {
-            FactPlan::IMPORTS
-                .union(FactPlan::TYPE_REFS)
-                .union(FactPlan::CLASSES)
-        }
+        Constraint::DependOnlyOn(_) | Constraint::NotDependOn(_) => FactPlan::IMPORTS
+            .union(FactPlan::TYPE_REFS)
+            .union(FactPlan::CLASSES),
         Constraint::AnnotatedWith(_)
         | Constraint::NotAnnotatedWith(_)
         | Constraint::AnnotationArgument(_) => FactPlan::ANNOTATIONS,

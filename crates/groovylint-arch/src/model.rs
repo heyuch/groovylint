@@ -245,19 +245,6 @@ impl Modifier {
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct TypeValue(pub String);
 
-/// A dependency edge endpoint relation.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum DependencyRef {
-    /// Any module: the default when no prefix is written.
-    Any(TargetRef),
-    /// Same module as the source.
-    Self_(TargetRef),
-    /// Another module (alias for `any:`).
-    Other(TargetRef),
-    /// No target (`none`, only used by `visible`).
-    None,
-}
-
 /// Visibility used by a method constraint.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Visibility {
@@ -322,9 +309,8 @@ pub enum ParamPredicate {
 /// type after parsing.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Constraint {
-    DependOnlyOn(Vec<DependencyRef>),
-    NotDependOn(Vec<DependencyRef>),
-    Visible(Vec<DependencyRef>),
+    DependOnlyOn(Vec<TargetRef>),
+    NotDependOn(Vec<TargetRef>),
     AnnotatedWith(Vec<String>),
     NotAnnotatedWith(Vec<String>),
     AnnotationArgument(AnnotationArgument),

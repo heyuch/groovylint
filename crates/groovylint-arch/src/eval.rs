@@ -9,9 +9,9 @@ use regex::Regex;
 
 use crate::facts::{AnnotationFact, ClassFact, FieldFact, MethodFact, ParameterFact};
 use crate::model::{
-    ArchConfig, ClassKind, ClassPredicate, Constraint, Count, DependencyRef, FieldPredicate,
-    MemberKind, MemberPredicate, MethodPredicate, ModulePredicate, PackagePredicate, PatternList,
-    Rule, Severity as ArchSeverity, Target, TargetRef, TargetType, TypeValue, Visibility,
+    ArchConfig, ClassKind, ClassPredicate, Constraint, Count, FieldPredicate, MemberKind,
+    MemberPredicate, MethodPredicate, ModulePredicate, PackagePredicate, PatternList, Rule,
+    Severity as ArchSeverity, Target, TargetRef, TargetType, TypeValue, Visibility,
 };
 use crate::project::{Edge, Project};
 
@@ -104,7 +104,6 @@ impl EdgeIndex {
 ///
 /// Resolving inside the edge loop cloned a set of every matching FQN per edge.
 struct Resolved {
-    same_module: bool,
     target_type: TargetType,
     nodes: Rc<BTreeSet<String>>,
 }
@@ -131,9 +130,6 @@ impl Evaluator<'_> {
                 }
                 Constraint::NotDependOn(dependencies) => {
                     self.evaluate_dependencies(rule, target_type, &nodes, dependencies, true);
-                }
-                Constraint::Visible(dependencies) => {
-                    self.evaluate_visible(rule, target_type, &nodes, dependencies);
                 }
                 Constraint::AnnotatedWith(annotations) => {
                     self.evaluate_annotations(rule, target_type, &nodes, annotations, false);
@@ -426,21 +422,13 @@ impl Evaluator<'_> {
     }
 
     /// Resolves a rule's dependency entries into target sets, once per rule.
-    fn resolve_dependencies(&mut self, dependencies: &[DependencyRef]) -> Vec<Resolved> {
+    fn resolve_dependencies(&mut self, dependencies: &[TargetRef]) -> Vec<Resolved> {
         let mut resolved = Vec::new();
-        for dependency in dependencies {
-            let (reference, same_module) = match dependency {
-                DependencyRef::None => continue,
-                DependencyRef::Any(reference) | DependencyRef::Other(reference) => {
-                    (reference, false)
-                }
-                DependencyRef::Self_(reference) => (reference, true),
-            };
+        for reference in dependencies {
             let Some(target_type) = self.target_type(reference) else {
                 continue;
             };
             resolved.push(Resolved {
-                same_module,
                 target_type,
                 nodes: self.target_nodes(reference),
             });
@@ -453,7 +441,7 @@ impl Evaluator<'_> {
         rule: &Rule,
         target_type: TargetType,
         nodes: &BTreeSet<String>,
-        dependencies: &[DependencyRef],
+        dependencies: &[TargetRef],
         forbidden: bool,
     ) {
         self.ensure_index(target_type);
@@ -475,7 +463,7 @@ impl Evaluator<'_> {
                     }
                     let matched = resolved
                         .iter()
-                        .any(|entry| self.edge_in_target(edge, entry, node));
+                        .any(|entry| self.edge_in_target(edge, entry));
                     if (forbidden && matched) || (!forbidden && !matched) {
                         let (verb, relation) = if forbidden {
                             ("must not depend on", "forbidden dependency")
@@ -493,46 +481,7 @@ impl Evaluator<'_> {
         }
     }
 
-    fn evaluate_visible(
-        &mut self,
-        rule: &Rule,
-        target_type: TargetType,
-        nodes: &BTreeSet<String>,
-        dependencies: &[DependencyRef],
-    ) {
-        if target_type != TargetType::Package {
-            return;
-        }
-        self.ensure_index(target_type);
-        let resolved = self.resolve_dependencies(dependencies);
-        let mut violations: Vec<(usize, String)> = Vec::new();
-        {
-            let index = self.index.get(target_type);
-            for node in nodes {
-                let Some(candidates) = index.and_then(|map| map.get(node)) else {
-                    continue;
-                };
-                for &position in candidates {
-                    let edge = &self.project.edges[position];
-                    let allowed = resolved
-                        .iter()
-                        .any(|entry| self.edge_in_target(edge, entry, &edge.from));
-                    if !allowed {
-                        violations.push((
-                            position,
-                            format!("`{}` must not depend on this package", edge.from),
-                        ));
-                    }
-                }
-            }
-        }
-        for (position, message) in violations {
-            let edge = self.project.edges[position].clone();
-            self.push_edge(rule, &edge, message);
-        }
-    }
-
-    fn edge_in_target(&self, edge: &Edge, resolved: &Resolved, source_node: &str) -> bool {
+    fn edge_in_target(&self, edge: &Edge, resolved: &Resolved) -> bool {
         let target_node = match resolved.target_type {
             TargetType::Class => edge.to.clone(),
             TargetType::Package => self.project.package_of_type(&edge.to),
@@ -542,27 +491,7 @@ impl Evaluator<'_> {
                 .map_or_else(String::new, |class| class.module.clone()),
             TargetType::Method => return false,
         };
-        if !resolved.nodes.contains(&target_node) {
-            return false;
-        }
-        if !resolved.same_module {
-            return true;
-        }
-        let source_module = self
-            .project
-            .class(source_node)
-            .map(|class| class.module.as_str());
-        let target_module = match resolved.target_type {
-            TargetType::Class => self.project.class_module(&edge.to),
-            TargetType::Package => Some(
-                self.project
-                    .package_module(&target_node)
-                    .unwrap_or_default(),
-            ),
-            TargetType::Module => Some(target_node.as_str()),
-            TargetType::Method => None,
-        };
-        source_module.is_some() && source_module == target_module
+        resolved.nodes.contains(&target_node)
     }
 
     fn evaluate_annotations(
