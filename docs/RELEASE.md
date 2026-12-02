@@ -130,7 +130,42 @@ gradle check --refresh-dependencies
 - `dist/SHA256SUMS` on the release matches the downloaded archives:
   `shasum -a 256 -c SHA256SUMS`.
 
-## 7. Adding a platform
+## 7. When signing fails
+
+```
+> Task :signGroovylintPluginMarkerMavenPublication FAILED
+org.bouncycastle.openpgp.PGPException: cannot recognise keyAlgorithm: 18
+```
+
+Algorithm 18 is EdDSA: the secret is an Ed25519 key and Gradle's in-memory signatory
+cannot sign with it. Nothing was uploaded — the failure happens before the deploy — so
+the fix is to replace the key and re-run, not to publish a new version.
+
+Generate a signing-only RSA key (Gradle, BouncyCastle and Central all handle it without
+special cases):
+
+```bash
+gpg --quick-generate-key "heyuch (release signing) <you@example.com>" rsa4096 sign 2y
+gpg --list-secret-keys --keyid-format=long          # note the key id
+gpg --armor --export-secret-keys <KEY_ID> > release-signing.asc
+gpg --armor --export <KEY_ID> | curl -T - https://keys.openpgp.org
+```
+
+Then replace both secrets on the `release` environment (multi-line values must come
+from a file, not an inline flag) and re-run the workflow:
+
+```bash
+gh secret set --env release GPG_PRIVATE_KEY < release-signing.asc
+gh secret set --env release GPG_PASSPHRASE
+gh workflow run release.yml --ref main
+rm release-signing.asc
+```
+
+The alternative — keeping the Ed25519 key and switching the build to `useGpgCmd()` —
+puts the private key on the runner's disk and needs GnuPG in the image, which is worse
+for the same result.
+
+## 8. Adding a platform
 
 Both lists must change together, and the workflow comment says so:
 
