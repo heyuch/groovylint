@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use groovylint_core::Span;
 use groovylint_syntax::ast::{
-    Annotation, Block, ClassDecl, ClassKind as AstClassKind, Expr, ExprKind, Item, MethodDecl,
-    Script, Stmt,
+    Annotation, Block, ClassDecl, ClassKind as AstClassKind, Expr, ExprKind, Item, Literal,
+    MethodDecl, Script, Stmt,
 };
 
 use crate::model::{ArchConfig, ClassPredicate, Constraint, MethodPredicate, Target};
@@ -132,6 +132,30 @@ fn constraint_requirements(constraint: &Constraint) -> FactPlan {
         Constraint::RawReturnType(_)
         | Constraint::NotRawReturnType(_)
         | Constraint::Visibility(_) => FactPlan::METHODS,
+        // Resolving a bare identifier to a `static final` field needs the fields of the
+        // class and of its ancestors, plus the static imports of the file.
+        Constraint::ReturnsConstantOf(_) => FactPlan::METHODS
+            .union(FactPlan::FIELDS)
+            .union(FactPlan::CLASSES)
+            .union(FactPlan::IMPORTS),
+        Constraint::AllMethodsWhere { match_, must } => {
+            let mut plan = FactPlan::METHODS
+                .union(FactPlan::ANNOTATIONS)
+                .union(FactPlan::PARAMS)
+                .union(FactPlan::IMPORTS);
+            for predicate in match_ {
+                if matches!(predicate, MethodPredicate::AnnotatedWith(_)) {
+                    plan = plan.union(FactPlan::ANNOTATIONS);
+                }
+                if matches!(predicate, MethodPredicate::ParamCount(_)) {
+                    plan = plan.union(FactPlan::PARAMS);
+                }
+            }
+            for constraint in must {
+                plan = plan.union(constraint_requirements(constraint));
+            }
+            plan
+        }
         Constraint::AllParams(_) => FactPlan::METHODS
             .union(FactPlan::PARAMS)
             .union(FactPlan::ANNOTATIONS),
@@ -183,6 +207,27 @@ pub struct FieldFact {
     pub span: Span,
 }
 
+/// The shape of one `return` expression, kept for rules that constrain what a method
+/// may answer with rather than what it declares.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ReturnKind {
+    /// `return null`
+    Null,
+    /// A literal other than null: a string, number, boolean or regex.
+    Literal,
+    /// A bare name: a field or local variable, resolved later.
+    Identifier(String),
+    /// `Owner.member`, the written form of a qualified constant.
+    Member {
+        /// Written receiver.
+        owner: String,
+        /// Member name.
+        member: String,
+    },
+    /// Anything else: a call result, an expression, a collection literal.
+    Other,
+}
+
 /// A method or constructor declaration.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MethodFact {
@@ -191,6 +236,8 @@ pub struct MethodFact {
     pub return_type: Option<String>,
     /// Type arguments of the return type, flattened: `List<OrderDO>` gives `["OrderDO"]`.
     pub return_type_arguments: Vec<String>,
+    /// Every `return` in the method's own body, in source order.
+    pub returns: Vec<ReturnKind>,
     pub annotations: Vec<AnnotationFact>,
     pub modifiers: Vec<String>,
     pub parameters: Vec<ParameterFact>,
@@ -605,6 +652,10 @@ impl FactCollector {
             name: method.name.clone(),
             return_type: method.return_type.clone(),
             return_type_arguments: method.return_type_arguments.clone(),
+            returns: match &method.body {
+                Some(body) => return_kinds(body),
+                None => Vec::new(),
+            },
             annotations: if self.plan.contains(FactPlan::ANNOTATIONS) {
                 method
                     .annotation_details
@@ -878,6 +929,10 @@ fn method_fact(method: &MethodDecl, owner: &str, facts: &mut FileFacts) -> Metho
         name: method.name.clone(),
         return_type: method.return_type.clone(),
         return_type_arguments: method.return_type_arguments.clone(),
+        returns: match &method.body {
+            Some(body) => return_kinds(body),
+            None => Vec::new(),
+        },
         annotations: method
             .annotation_details
             .iter()
@@ -886,6 +941,87 @@ fn method_fact(method: &MethodDecl, owner: &str, facts: &mut FileFacts) -> Metho
         modifiers: method_modifiers(method),
         parameters,
         span: method.span,
+    }
+}
+
+/// Collects the method's own returns, descending only through statements.
+///
+/// A closure is an expression, so its `return` belongs to the closure and not to the
+/// enclosing method; staying out of expressions keeps the two apart without a scope
+/// model.
+fn return_kinds(block: &Block) -> Vec<ReturnKind> {
+    let mut returns = Vec::new();
+    for statement in &block.statements {
+        collect_return_kinds(statement, &mut returns);
+    }
+    returns
+}
+
+fn collect_return_kinds(statement: &Stmt, returns: &mut Vec<ReturnKind>) {
+    match statement {
+        Stmt::Return(statement) => returns.push(classify_return(statement.value.as_ref())),
+        Stmt::Block(block) => {
+            for inner in &block.statements {
+                collect_return_kinds(inner, returns);
+            }
+        }
+        Stmt::If(statement) => {
+            collect_return_kinds(&statement.then_branch, returns);
+            if let Some(otherwise) = &statement.else_branch {
+                collect_return_kinds(otherwise, returns);
+            }
+        }
+        Stmt::Try(statement) => {
+            for inner in &statement.body.statements {
+                collect_return_kinds(inner, returns);
+            }
+            for catch in &statement.catches {
+                for inner in &catch.body.statements {
+                    collect_return_kinds(inner, returns);
+                }
+            }
+            if let Some(finally) = &statement.finally {
+                for inner in &finally.statements {
+                    collect_return_kinds(inner, returns);
+                }
+            }
+        }
+        Stmt::Synchronized(statement) => collect_return_kinds(&statement.body, returns),
+        Stmt::While(statement) => collect_return_kinds(&statement.body, returns),
+        Stmt::DoWhile(statement) => collect_return_kinds(&statement.body, returns),
+        Stmt::For(statement) => collect_return_kinds(&statement.body, returns),
+        Stmt::ForEach(statement) => collect_return_kinds(&statement.body, returns),
+        Stmt::Switch(statement) => {
+            for case in &statement.cases {
+                for inner in &case.body {
+                    collect_return_kinds(inner, returns);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn classify_return(value: Option<&Expr>) -> ReturnKind {
+    let Some(value) = value else {
+        return ReturnKind::Other;
+    };
+    match &value.kind {
+        ExprKind::Literal(Literal::Null) => ReturnKind::Null,
+        ExprKind::Literal(_) => ReturnKind::Literal,
+        ExprKind::Variable(name) => ReturnKind::Identifier(name.clone()),
+        ExprKind::Property {
+            receiver,
+            name,
+            safe: false,
+        } => match &receiver.kind {
+            ExprKind::Variable(owner) => ReturnKind::Member {
+                owner: owner.clone(),
+                member: name.clone(),
+            },
+            _ => ReturnKind::Other,
+        },
+        _ => ReturnKind::Other,
     }
 }
 

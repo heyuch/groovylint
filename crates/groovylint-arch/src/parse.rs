@@ -11,9 +11,9 @@ use toml::map::Map;
 
 use crate::error::{ParseError, Result};
 use crate::model::{
-    AnnotationArgument, ArchConfig, ClassKind, ClassPredicate, ClassTarget, Constraint, Count,
-    FieldPredicate, MemberKind, MemberPredicate, MethodPredicate, MethodTarget, Modifier,
-    ModulePredicate, ModuleTarget, Must, PackagePredicate, PackageTarget, ParamPredicate,
+    AnnotationArgument, ArchConfig, ClassKind, ClassPredicate, ClassTarget, ConstantSpec,
+    Constraint, Count, FieldPredicate, MemberKind, MemberPredicate, MethodPredicate, MethodTarget,
+    Modifier, ModulePredicate, ModuleTarget, Must, PackagePredicate, PackageTarget, ParamPredicate,
     PatternList, ProjectConfig, Rule, Severity, SourceSet, Target, TargetRef, TargetType,
     TypeValue, Visibility,
 };
@@ -343,9 +343,7 @@ fn parse_constraint(key: &str, value: Value, path: &str) -> Result<Constraint> {
         "allMembers" => Ok(Constraint::AllMembers(parse_member_predicates(
             value, path,
         )?)),
-        "allMethods" => Ok(Constraint::AllMethods(parse_method_predicates(
-            value, path,
-        )?)),
+        "allMethods" => parse_all_methods(value, path),
         "allFields" => Ok(Constraint::AllFields(parse_field_predicates(value, path)?)),
         "rawReturnType" => Ok(Constraint::RawReturnType(TypeValue(as_string(
             value, path,
@@ -355,6 +353,9 @@ fn parse_constraint(key: &str, value: Value, path: &str) -> Result<Constraint> {
         )?)),
         "allParams" => Ok(Constraint::AllParams(parse_param_predicates(value, path)?)),
         "visibility" => Ok(Constraint::Visibility(parse_visibility(value, path)?)),
+        "returnsConstantOf" => Ok(Constraint::ReturnsConstantOf(parse_constant_spec(
+            value, path,
+        )?)),
         "children" => Ok(Constraint::Children(parse_strings(value, path)?)),
         "counts" => Ok(Constraint::Counts(parse_counts(value, path)?)),
         "acyclic" => Ok(Constraint::Acyclic(as_bool(value, path)?)),
@@ -414,6 +415,73 @@ fn parse_method_predicates(value: Value, path: &str) -> Result<Vec<MethodPredica
     let target = parse_method(&mut reader, path)?;
     reader.finish()?;
     Ok(target.predicates)
+}
+
+/// `allMethods` has two forms: a bare selector table, and `{ match, must }`.
+fn parse_all_methods(value: Value, path: &str) -> Result<Constraint> {
+    let table = as_table(value, path)?;
+    let has_match = table.contains_key("match");
+    let has_must = table.contains_key("must");
+    if !has_match && !has_must {
+        return Ok(Constraint::AllMethods(parse_method_predicates(
+            Value::Table(table),
+            path,
+        )?));
+    }
+    let mut reader = Reader::new(path, table);
+    let mut match_ = Vec::new();
+    let mut must = Vec::new();
+    while let Some((key, value)) = reader.next_entry() {
+        match key.as_str() {
+            "match" => match_ = parse_method_predicates(value, &format!("{path}.match"))?,
+            "must" => {
+                let inner_path = format!("{path}.must");
+                let mut inner = Reader::new(&inner_path, as_table(value, &inner_path)?);
+                while let Some((key, value)) = inner.next_entry() {
+                    must.push(parse_constraint(
+                        &key,
+                        value,
+                        &format!("{inner_path}.{key}"),
+                    )?);
+                }
+                if must.is_empty() {
+                    return Err(ParseError::new(inner_path, "`must` must not be empty"));
+                }
+            }
+            other => {
+                return Err(ParseError::new(
+                    format!("{path}.{other}"),
+                    "expected `match` or `must`",
+                ));
+            }
+        }
+    }
+    reader.finish()?;
+    Ok(Constraint::AllMethodsWhere { match_, must })
+}
+
+fn parse_constant_spec(value: Value, path: &str) -> Result<ConstantSpec> {
+    let mut reader = Reader::new(path, as_table(value, path)?);
+    let mut from = None;
+    let mut or_null = false;
+    while let Some((key, value)) = reader.next_entry() {
+        match key.as_str() {
+            "from" => from = Some(parse_strings(value, &format!("{path}.from"))?),
+            "orNull" => or_null = as_bool(value, &format!("{path}.orNull"))?,
+            other => {
+                return Err(ParseError::new(
+                    format!("{path}.{other}"),
+                    "expected `from` or `orNull`",
+                ));
+            }
+        }
+    }
+    reader.finish()?;
+    let from = from.ok_or_else(|| ParseError::new(path, "`from` is required"))?;
+    if from.is_empty() {
+        return Err(ParseError::new(path, "`from` must not be empty"));
+    }
+    Ok(ConstantSpec { from, or_null })
 }
 
 fn parse_field_predicates(value: Value, path: &str) -> Result<Vec<FieldPredicate>> {
@@ -1046,10 +1114,12 @@ fn constraint_allowed(constraint: &Constraint, target_type: TargetType) -> bool 
         | Constraint::Exist(_)
         | Constraint::AllMembers(_)
         | Constraint::AllMethods(_)
+        | Constraint::AllMethodsWhere { .. }
         | Constraint::AllFields(_) => target_type == TargetType::Class,
         Constraint::RawReturnType(_)
         | Constraint::NotRawReturnType(_)
         | Constraint::AllParams(_)
+        | Constraint::ReturnsConstantOf(_)
         | Constraint::Visibility(_) => target_type == TargetType::Method,
         Constraint::Children(_) | Constraint::Counts(_) | Constraint::Acyclic(_) => {
             target_type == TargetType::Module
@@ -1068,12 +1138,13 @@ fn constraint_name(constraint: &Constraint) -> &'static str {
         Constraint::Implement(_) => "implement",
         Constraint::Exist(_) => "exist",
         Constraint::AllMembers(_) => "allMembers",
-        Constraint::AllMethods(_) => "allMethods",
+        Constraint::AllMethods(_) | Constraint::AllMethodsWhere { .. } => "allMethods",
         Constraint::AllFields(_) => "allFields",
         Constraint::RawReturnType(_) => "rawReturnType",
         Constraint::NotRawReturnType(_) => "notRawReturnType",
         Constraint::AllParams(_) => "allParams",
         Constraint::Visibility(_) => "visibility",
+        Constraint::ReturnsConstantOf(_) => "returnsConstantOf",
         Constraint::Children(_) => "children",
         Constraint::Counts(_) => "counts",
         Constraint::Acyclic(_) => "acyclic",

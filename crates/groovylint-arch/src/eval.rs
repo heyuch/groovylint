@@ -7,11 +7,11 @@ use std::rc::Rc;
 use groovylint_core::{Severity, Span};
 use regex::Regex;
 
-use crate::facts::{AnnotationFact, ClassFact, FieldFact, MethodFact, ParameterFact};
+use crate::facts::{AnnotationFact, ClassFact, FieldFact, MethodFact, ParameterFact, ReturnKind};
 use crate::model::{
-    ArchConfig, ClassKind, ClassPredicate, Constraint, Count, FieldPredicate, MemberKind,
-    MemberPredicate, MethodPredicate, ModulePredicate, PackagePredicate, PatternList, Rule,
-    Severity as ArchSeverity, Target, TargetRef, TargetType, TypeValue, Visibility,
+    ArchConfig, ClassKind, ClassPredicate, ConstantSpec, Constraint, Count, FieldPredicate,
+    MemberKind, MemberPredicate, MethodPredicate, ModulePredicate, PackagePredicate, PatternList,
+    Rule, Severity as ArchSeverity, Target, TargetRef, TargetType, TypeValue, Visibility,
 };
 use crate::project::{Edge, Project};
 
@@ -123,59 +123,75 @@ impl Evaluator<'_> {
             }
             return;
         }
-        for constraint in &rule.must.constraints {
+        self.evaluate_constraints(rule, target_type, &nodes, &rule.must.constraints);
+    }
+
+    fn evaluate_constraints(
+        &mut self,
+        rule: &Rule,
+        target_type: TargetType,
+        nodes: &BTreeSet<String>,
+        constraints: &[Constraint],
+    ) {
+        for constraint in constraints {
             match constraint {
                 Constraint::DependOnlyOn(dependencies) => {
-                    self.evaluate_dependencies(rule, target_type, &nodes, dependencies, false);
+                    self.evaluate_dependencies(rule, target_type, nodes, dependencies, false);
                 }
                 Constraint::NotDependOn(dependencies) => {
-                    self.evaluate_dependencies(rule, target_type, &nodes, dependencies, true);
+                    self.evaluate_dependencies(rule, target_type, nodes, dependencies, true);
                 }
                 Constraint::AnnotatedWith(annotations) => {
-                    self.evaluate_annotations(rule, target_type, &nodes, annotations, false);
+                    self.evaluate_annotations(rule, target_type, nodes, annotations, false);
                 }
                 Constraint::NotAnnotatedWith(annotations) => {
-                    self.evaluate_annotations(rule, target_type, &nodes, annotations, true);
+                    self.evaluate_annotations(rule, target_type, nodes, annotations, true);
                 }
                 Constraint::AnnotationArgument(argument) => {
-                    self.evaluate_annotation_argument(rule, target_type, &nodes, argument);
+                    self.evaluate_annotation_argument(rule, target_type, nodes, argument);
                 }
                 Constraint::Extend(supertype) => {
-                    self.evaluate_extend(rule, target_type, &nodes, supertype);
+                    self.evaluate_extend(rule, target_type, nodes, supertype);
                 }
                 Constraint::Implement(supertypes) => {
-                    self.evaluate_implement(rule, target_type, &nodes, supertypes);
+                    self.evaluate_implement(rule, target_type, nodes, supertypes);
                 }
-                Constraint::Exist(exist) => self.evaluate_exist(rule, target_type, &nodes, *exist),
+                Constraint::Exist(exist) => self.evaluate_exist(rule, target_type, nodes, *exist),
                 Constraint::AllMembers(predicates) => {
-                    self.evaluate_all_members(rule, target_type, &nodes, predicates);
+                    self.evaluate_all_members(rule, target_type, nodes, predicates);
                 }
                 Constraint::AllMethods(predicates) => {
-                    self.evaluate_all_methods(rule, target_type, &nodes, predicates);
+                    self.evaluate_all_methods(rule, target_type, nodes, predicates);
                 }
                 Constraint::AllFields(predicates) => {
-                    self.evaluate_all_fields(rule, target_type, &nodes, predicates);
+                    self.evaluate_all_fields(rule, target_type, nodes, predicates);
                 }
                 Constraint::RawReturnType(type_name) => {
-                    self.evaluate_method_signature(rule, target_type, &nodes, type_name, false);
+                    self.evaluate_method_signature(rule, target_type, nodes, type_name, false);
                 }
                 Constraint::NotRawReturnType(type_names) => {
-                    self.evaluate_method_signature_not(rule, target_type, &nodes, type_names);
+                    self.evaluate_method_signature_not(rule, target_type, nodes, type_names);
                 }
                 Constraint::AllParams(predicates) => {
-                    self.evaluate_all_params(rule, target_type, &nodes, predicates);
+                    self.evaluate_all_params(rule, target_type, nodes, predicates);
                 }
                 Constraint::Visibility(visibility) => {
-                    self.evaluate_visibility(rule, target_type, &nodes, *visibility);
+                    self.evaluate_visibility(rule, target_type, nodes, *visibility);
                 }
                 Constraint::Children(children) => {
-                    self.evaluate_children(rule, target_type, &nodes, children);
+                    self.evaluate_children(rule, target_type, nodes, children);
                 }
                 Constraint::Counts(counts) => {
-                    self.evaluate_counts(rule, target_type, &nodes, counts);
+                    self.evaluate_counts(rule, target_type, nodes, counts);
                 }
                 Constraint::Acyclic(acyclic) => {
-                    self.evaluate_acyclic(rule, target_type, &nodes, *acyclic);
+                    self.evaluate_acyclic(rule, target_type, nodes, *acyclic);
+                }
+                Constraint::AllMethodsWhere { match_, must } => {
+                    self.evaluate_all_methods_where(rule, target_type, nodes, match_, must);
+                }
+                Constraint::ReturnsConstantOf(spec) => {
+                    self.evaluate_returns_constant_of(rule, target_type, nodes, spec);
                 }
             }
         }
@@ -749,6 +765,140 @@ impl Evaluator<'_> {
                 }
             }
         }
+    }
+
+    fn evaluate_all_methods_where(
+        &mut self,
+        rule: &Rule,
+        target_type: TargetType,
+        nodes: &BTreeSet<String>,
+        match_: &[MethodPredicate],
+        must: &[Constraint],
+    ) {
+        if target_type != TargetType::Class {
+            return;
+        }
+        for node in nodes {
+            let Some(class) = self.project.class(node).cloned() else {
+                continue;
+            };
+            for method in &class.methods {
+                let method_id = method.id();
+                let matches = match_
+                    .iter()
+                    .all(|predicate| self.matches_method_predicate(method, &method_id, predicate));
+                if !matches {
+                    continue;
+                }
+                let mut single = BTreeSet::new();
+                single.insert(method_id);
+                self.evaluate_constraints(rule, TargetType::Method, &single, must);
+            }
+        }
+    }
+
+    fn evaluate_returns_constant_of(
+        &mut self,
+        rule: &Rule,
+        target_type: TargetType,
+        nodes: &BTreeSet<String>,
+        spec: &ConstantSpec,
+    ) {
+        if target_type != TargetType::Method {
+            return;
+        }
+        for node in nodes {
+            let Some(method) = self.method(node).cloned() else {
+                continue;
+            };
+            if method.returns.is_empty() {
+                continue;
+            }
+            let mut bad = false;
+            for returned in &method.returns {
+                if self.return_is_constant(&method.owner, returned, spec) {
+                    continue;
+                }
+                bad = true;
+            }
+            if bad && let Some(class) = self.project.class(&method.owner).cloned() {
+                self.push_method(
+                    rule,
+                    &class,
+                    &method,
+                    "return value is not one of the accepted constants",
+                );
+            }
+        }
+    }
+
+    fn return_is_constant(
+        &mut self,
+        owner: &str,
+        returned: &ReturnKind,
+        spec: &ConstantSpec,
+    ) -> bool {
+        match returned {
+            ReturnKind::Null => spec.or_null,
+            ReturnKind::Identifier(name) => {
+                let owners = self.constant_owners_for_identifier(owner, name);
+                owners
+                    .iter()
+                    .any(|candidate| self.owner_is_accepted(candidate, spec))
+            }
+            ReturnKind::Member {
+                owner: written,
+                member,
+            } => {
+                let resolved = self.project.resolve_class(written, owner);
+                match resolved {
+                    Some(fqn) => {
+                        self.project.is_static_final_field(&fqn, member)
+                            && self.owner_is_accepted(&fqn, spec)
+                    }
+                    // A qualified access on a type the project does not index: accept it
+                    // only when every constant is acceptable, because `static final`
+                    // cannot be verified for a foreign owner.
+                    None => spec.from.iter().any(|name| name == "any"),
+                }
+            }
+            ReturnKind::Literal | ReturnKind::Other => false,
+        }
+    }
+
+    /// Every class a bare identifier could have been declared in: the enclosing class,
+    /// its ancestors, and the owner named by a static import.
+    fn constant_owners_for_identifier(&self, owner: &str, name: &str) -> Vec<String> {
+        let mut owners = Vec::new();
+        if self.project.is_static_final_field(owner, name) {
+            owners.push(owner.to_string());
+        }
+        for ancestor in self.project.ancestors(owner) {
+            if self.project.is_static_final_field(&ancestor, name) {
+                owners.push(ancestor);
+            }
+        }
+        if let Some(imported) = self.project.static_import_owner(owner, name) {
+            owners.push(imported);
+        }
+        owners
+    }
+
+    fn owner_is_accepted(&mut self, owner: &str, spec: &ConstantSpec) -> bool {
+        for name in &spec.from {
+            if name == "any" {
+                return true;
+            }
+            let reference = TargetRef::Named(name.clone());
+            let nodes = self.target_nodes(&reference);
+            let found = nodes
+                .iter()
+                .any(|node| type_matches(node, &TypeValue(owner.to_string())));
+            if found {
+                return true;
+            }
+        }
+        false
     }
 
     fn evaluate_all_fields(

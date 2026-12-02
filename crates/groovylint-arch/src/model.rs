@@ -284,6 +284,15 @@ pub struct AnnotationArgument {
     pub value: String,
 }
 
+/// A requirement on a method's return value: every `return` must be a constant.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConstantSpec {
+    /// Class target names whose `static final` fields are accepted, or `["any"]`.
+    pub from: Vec<String>,
+    /// Whether `return null` is acceptable.
+    pub or_null: bool,
+}
+
 /// A selector over members in `allMembers`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MemberPredicate {
@@ -319,11 +328,20 @@ pub enum Constraint {
     Exist(bool),
     AllMembers(Vec<MemberPredicate>),
     AllMethods(Vec<MethodPredicate>),
+    /// `allMethods = { match = ..., must = ... }`: every matching method must satisfy
+    /// each constraint in `must`.
+    AllMethodsWhere {
+        /// Selects the methods the constraint applies to; empty means all of them.
+        match_: Vec<MethodPredicate>,
+        /// Member-level constraints, a conjunction.
+        must: Vec<Constraint>,
+    },
     AllFields(Vec<FieldPredicate>),
     RawReturnType(TypeValue),
     NotRawReturnType(Vec<TypeValue>),
     AllParams(Vec<ParamPredicate>),
     Visibility(Visibility),
+    ReturnsConstantOf(ConstantSpec),
     Children(Vec<String>),
     Counts(BTreeMap<String, Count>),
     Acyclic(bool),

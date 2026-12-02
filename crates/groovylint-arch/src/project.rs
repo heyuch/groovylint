@@ -381,6 +381,83 @@ impl Project {
         self.package_modules.get(package).map(String::as_str)
     }
 
+    /// Resolves a written type name as seen from a class in the project.
+    #[must_use]
+    pub fn resolve_class(&self, written: &str, from: &str) -> Option<String> {
+        let class = self.classes.get(from)?;
+        let path = self.path_for_class(from)?;
+        let file = self.files.get(path)?;
+        let resolved = resolve_type(
+            written,
+            class.package.as_deref(),
+            &file.imports,
+            &self.classes,
+        );
+        self.classes.contains_key(&resolved).then_some(resolved)
+    }
+
+    /// Whether a class declares `name` as a `static final` field.
+    #[must_use]
+    pub fn is_static_final_field(&self, class: &str, name: &str) -> bool {
+        self.classes.get(class).is_some_and(|class| {
+            class.fields.iter().any(|field| {
+                field.name == name
+                    && field.modifiers.iter().any(|modifier| modifier == "static")
+                    && field.modifiers.iter().any(|modifier| modifier == "final")
+            })
+        })
+    }
+
+    /// Resolves a bare identifier to the class that statically imports it.
+    ///
+    /// `import static a.b.Consts.NAME` and `import static a.b.Consts.*` are the two
+    /// forms Groovy allows, and both mean the constant's owner is `a.b.Consts`.
+    #[must_use]
+    pub fn static_import_owner(&self, from: &str, name: &str) -> Option<String> {
+        let path = self.path_for_class(from)?;
+        let file = self.files.get(path)?;
+        for import in &file.imports {
+            if !import.is_static {
+                continue;
+            }
+            if let Some(member) = import.path.rsplit_once('.').map(|(_, member)| member) {
+                if import.path.ends_with(".*") {
+                    let owner = import.path.trim_end_matches(".*").to_string();
+                    if self.is_static_final_field(&owner, name) {
+                        return Some(owner);
+                    }
+                    continue;
+                }
+                if member == name {
+                    let owner = &import.path[..import.path.len() - member.len() - 1];
+                    return Some(owner.to_string());
+                }
+            }
+        }
+        None
+    }
+
+    /// Walks the supertypes of a project class, nearest first.
+    pub fn ancestors(&self, class: &str) -> Vec<String> {
+        let mut ancestors = Vec::new();
+        let mut current = class.to_string();
+        let mut seen = BTreeSet::new();
+        while seen.insert(current.clone()) {
+            let Some(fact) = self.classes.get(&current) else {
+                break;
+            };
+            let Some(extends) = fact.extends.clone() else {
+                break;
+            };
+            let Some(resolved) = self.resolve_class(&extends, &current) else {
+                break;
+            };
+            ancestors.push(resolved.clone());
+            current = resolved;
+        }
+        ancestors
+    }
+
     /// Returns a class fact by fully-qualified name.
     #[must_use]
     pub fn class(&self, name: &str) -> Option<&ClassFact> {

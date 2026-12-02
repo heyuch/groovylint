@@ -35,10 +35,11 @@ pub use facts::{
     ReferenceKind, collect, module_for,
 };
 pub use model::{
-    AnnotationArgument, ArchConfig, ClassKind, ClassPredicate, ClassTarget, Constraint, Count,
-    FieldPredicate, MemberKind, MemberPredicate, MethodPredicate, MethodTarget, ModulePredicate,
-    ModuleTarget, Must, PackagePredicate, PackageTarget, ParamPredicate, PatternList,
-    ProjectConfig, Rule, Severity, SourceSet, Target, TargetRef, TargetType, TypeValue, Visibility,
+    AnnotationArgument, ArchConfig, ClassKind, ClassPredicate, ClassTarget, ConstantSpec,
+    Constraint, Count, FieldPredicate, MemberKind, MemberPredicate, MethodPredicate, MethodTarget,
+    ModulePredicate, ModuleTarget, Must, PackagePredicate, PackageTarget, ParamPredicate,
+    PatternList, ProjectConfig, Rule, Severity, SourceSet, Target, TargetRef, TargetType,
+    TypeValue, Visibility,
 };
 pub use parse::parse;
 pub use project::Project;
