@@ -682,6 +682,7 @@ impl<'a> Parser<'a> {
     /// block: the arrow only appears in a parameter list.
     fn looks_like_closure_statement(&self) -> bool {
         let mut depth = 0usize;
+        let mut parens = 0usize;
         let mut offset = 0usize;
         loop {
             let kind = self.peek_kind(offset);
@@ -693,7 +694,14 @@ impl<'a> Parser<'a> {
                         return false;
                     }
                 }
-                TokenKind::Arrow if depth == 1 => return true,
+                TokenKind::LeftParen | TokenKind::LeftBracket => parens += 1,
+                TokenKind::RightParen | TokenKind::RightBracket => {
+                    parens = parens.saturating_sub(1);
+                }
+                // `{ g(record -> h(record)) }` is a block whose statement takes a
+                // lambda: the arrow belongs to the argument list, not to a parameter
+                // list of the closure this brace would open.
+                TokenKind::Arrow if depth == 1 && parens == 0 => return true,
                 TokenKind::Semicolon | TokenKind::Eof => return false,
                 _ => {}
             }
@@ -3076,6 +3084,21 @@ fn simple_name(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn block_with_lambda_argument_is_a_block() {
+        let source = "class A {\n  void f(boolean x) {\n    if (x) {\n      g(record -> h(record))\n    }\n  }\n}\n";
+        let parsed = parse(source).expect("parses");
+        let method = first_method(&parsed.script);
+        let body = method.body.as_ref().expect("body");
+        let Stmt::If(if_stmt) = &body.statements[0] else {
+            panic!("expected if, got {:?}", body.statements[0]);
+        };
+        assert!(
+            matches!(&*if_stmt.then_branch, Stmt::Block(_)),
+            "a block containing a lambda call is still a block"
+        );
+    }
     use super::parse;
     use crate::ast::{ExprKind, Item, Script, Stmt};
 
