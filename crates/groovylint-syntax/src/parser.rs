@@ -64,6 +64,7 @@ struct Parser<'a> {
     /// Nesting depth of `(...)` and `[...]`, where newlines are insignificant.
     nesting: usize,
     last_type_annotations: Vec<String>,
+    last_type_arguments: Vec<String>,
     /// Declaration kind of the class body being parsed.
     class_kind: Option<ClassKind>,
 }
@@ -76,6 +77,7 @@ impl<'a> Parser<'a> {
             pos: 0,
             nesting: 0,
             last_type_annotations: Vec::new(),
+            last_type_arguments: Vec::new(),
             class_kind: None,
         }
     }
@@ -198,30 +200,34 @@ impl<'a> Parser<'a> {
                 return self.parse_name_list_declaration(&prefix);
             }
             if self.at(TokenKind::String) && self.peek_kind(1) == TokenKind::LeftParen {
-                return self.parse_method(start, prefix, None).map(Item::Method);
+                return self
+                    .parse_method(start, prefix, None, Vec::new())
+                    .map(Item::Method);
             }
             if self.at_ident_like() && self.peek_kind(1) == TokenKind::LeftParen {
-                return self.parse_method(start, prefix, None).map(Item::Method);
+                return self
+                    .parse_method(start, prefix, None, Vec::new())
+                    .map(Item::Method);
             }
             let saved = self.pos;
-            if let Ok(type_name) = self.parse_type_name()
-                && is_type_like(&type_name)
-                && self.at_ident_like()
-            {
-                if self.peek_kind(1) == TokenKind::LeftParen {
-                    let method_prefix = prefix;
-                    return self
-                        .parse_method(start, method_prefix, Some(type_name))
-                        .map(Item::Method);
+            if let Ok(type_name) = self.parse_type_name() {
+                let type_arguments = std::mem::take(&mut self.last_type_arguments);
+                if is_type_like(&type_name) && self.at_ident_like() {
+                    if self.peek_kind(1) == TokenKind::LeftParen {
+                        let method_prefix = prefix;
+                        return self
+                            .parse_method(start, method_prefix, Some(type_name), type_arguments)
+                            .map(Item::Method);
+                    }
+                    let name = self.expect_ident_text()?;
+                    return self.parse_field_or_var(
+                        start,
+                        name,
+                        in_class,
+                        Some(type_name.as_str()),
+                        &prefix,
+                    );
                 }
-                let name = self.expect_ident_text()?;
-                return self.parse_field_or_var(
-                    start,
-                    name,
-                    in_class,
-                    Some(type_name.as_str()),
-                    &prefix,
-                );
             }
             self.pos = saved;
             let name = self.expect_ident_text()?;
@@ -229,31 +235,36 @@ impl<'a> Parser<'a> {
         }
 
         if in_class && self.at(TokenKind::String) && self.peek_kind(1) == TokenKind::LeftParen {
-            return self.parse_method(start, prefix, None).map(Item::Method);
+            return self
+                .parse_method(start, prefix, None, Vec::new())
+                .map(Item::Method);
         }
 
         if self.at(TokenKind::Void) {
             self.advance();
             return self
-                .parse_method(start, prefix, Some("void".to_string()))
+                .parse_method(start, prefix, Some("void".to_string()), Vec::new())
                 .map(Item::Method);
         }
 
         if self.at(TokenKind::Ident) {
             if in_class && self.peek_kind(1) == TokenKind::LeftParen {
-                return self.parse_method(start, prefix, None).map(Item::Method);
+                return self
+                    .parse_method(start, prefix, None, Vec::new())
+                    .map(Item::Method);
             }
 
             let saved = self.pos;
-            if let Ok(type_name) = self.parse_type_name()
-                && is_type_like(&type_name)
-            {
-                self.skip_newlines_before_method_name();
-                if self.at_ident_like() {
+            if let Ok(type_name) = self.parse_type_name() {
+                let type_arguments = std::mem::take(&mut self.last_type_arguments);
+                if is_type_like(&type_name) {
+                    self.skip_newlines_before_method_name();
+                }
+                if is_type_like(&type_name) && self.at_ident_like() {
                     if self.peek_kind(1) == TokenKind::LeftParen {
                         let method_prefix = prefix;
                         return self
-                            .parse_method(start, method_prefix, Some(type_name))
+                            .parse_method(start, method_prefix, Some(type_name), type_arguments)
                             .map(Item::Method);
                     }
                     let name = self.expect_ident_text()?;
@@ -460,6 +471,7 @@ impl<'a> Parser<'a> {
         start: usize,
         prefix: PrefixInfo,
         return_type: Option<String>,
+        return_type_arguments: Vec<String>,
     ) -> Result<MethodDecl, ParseError> {
         let name = self.expect_name_text()?;
         self.expect(TokenKind::LeftParen)?;
@@ -546,6 +558,7 @@ impl<'a> Parser<'a> {
         Ok(MethodDecl {
             name,
             return_type,
+            return_type_arguments,
             is_static: prefix.is_static,
             is_private: prefix.is_private,
             is_public: prefix.is_public,
@@ -2641,6 +2654,7 @@ impl<'a> Parser<'a> {
 
     fn parse_type_name(&mut self) -> Result<String, ParseError> {
         self.last_type_annotations.clear();
+        self.last_type_arguments.clear();
         let mut name = self.expect_ident_text()?;
         loop {
             if self.at(TokenKind::Lt) {
@@ -2659,6 +2673,13 @@ impl<'a> Parser<'a> {
                             "Nullable" | "NonNull" | "NotNull" | "MonotonicNonNull"
                         ) {
                             self.last_type_annotations.push(annotation);
+                        }
+                    } else if self.tokens[index].kind == TokenKind::Ident {
+                        // Wildcards carry `extends` / `super` as plain identifiers; every
+                        // other identifier inside the brackets is a type name.
+                        let text = self.tokens[index].text(self.source);
+                        if !matches!(text, "extends" | "super") {
+                            self.last_type_arguments.push(text.to_string());
                         }
                     }
                     index += 1;

@@ -189,6 +189,8 @@ pub struct MethodFact {
     pub owner: String,
     pub name: String,
     pub return_type: Option<String>,
+    /// Type arguments of the return type, flattened: `List<OrderDO>` gives `["OrderDO"]`.
+    pub return_type_arguments: Vec<String>,
     pub annotations: Vec<AnnotationFact>,
     pub modifiers: Vec<String>,
     pub parameters: Vec<ParameterFact>,
@@ -454,6 +456,14 @@ impl FactCollector {
                 span: method.span,
             });
         }
+        for argument in &method.return_type_arguments {
+            self.references.push(ReferenceFact {
+                from: owner.to_string(),
+                to: argument.clone(),
+                kind: ReferenceKind::ReturnType,
+                span: method.span,
+            });
+        }
         for param in &method.params {
             let Some(type_name) = &param.type_name else {
                 continue;
@@ -594,6 +604,7 @@ impl FactCollector {
             owner: owner.to_string(),
             name: method.name.clone(),
             return_type: method.return_type.clone(),
+            return_type_arguments: method.return_type_arguments.clone(),
             annotations: if self.plan.contains(FactPlan::ANNOTATIONS) {
                 method
                     .annotation_details
@@ -815,6 +826,14 @@ fn method_fact(method: &MethodDecl, owner: &str, facts: &mut FileFacts) -> Metho
             span: method.span,
         });
     }
+    for argument in &method.return_type_arguments {
+        facts.references.push(ReferenceFact {
+            from: owner.to_string(),
+            to: argument.clone(),
+            kind: ReferenceKind::ReturnType,
+            span: method.span,
+        });
+    }
     let mut parameters = Vec::new();
     for param in &method.params {
         if let Some(type_name) = &param.type_name {
@@ -858,6 +877,7 @@ fn method_fact(method: &MethodDecl, owner: &str, facts: &mut FileFacts) -> Metho
         owner: owner.to_string(),
         name: method.name.clone(),
         return_type: method.return_type.clone(),
+        return_type_arguments: method.return_type_arguments.clone(),
         annotations: method
             .annotation_details
             .iter()

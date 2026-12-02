@@ -422,6 +422,39 @@ impl Evaluator<'_> {
     }
 
     /// Resolves a rule's dependency entries into target sets, once per rule.
+    /// Whether a written type satisfies a type value.
+    ///
+    /// A type value is either a literal type name (`java.util.List`) or the name of a
+    /// class target (`do-class`). The second form is what makes "must not return a `*DO`"
+    /// one rule instead of a list of class names: the target answers which names count.
+    /// Foreign types have no project node, so they stay literal.
+    fn type_value_matches(&mut self, written: &str, value: &TypeValue) -> bool {
+        let reference = TargetRef::Named(value.0.clone());
+        let is_target = matches!(
+            self.config.targets.get(&value.0).map(Target::target_type),
+            Some(TargetType::Class)
+        );
+        if !is_target {
+            return type_matches(written, value);
+        }
+        let nodes = self.target_nodes(&reference);
+        nodes.iter().any(|node| {
+            type_matches(node, &TypeValue(written.to_string()))
+                || type_matches(written, &TypeValue(node.clone()))
+        })
+    }
+
+    /// Whether a method's return type, generics included, satisfies a type value.
+    fn method_returns(&mut self, method: &MethodFact, value: &TypeValue) -> bool {
+        let mut written: Vec<String> = method.return_type_arguments.clone();
+        if let Some(return_type) = &method.return_type {
+            written.push(return_type.clone());
+        }
+        written
+            .iter()
+            .any(|name| self.type_value_matches(name, value))
+    }
+
     fn resolve_dependencies(&mut self, dependencies: &[TargetRef]) -> Vec<Resolved> {
         let mut resolved = Vec::new();
         for reference in dependencies {
@@ -584,11 +617,12 @@ impl Evaluator<'_> {
             let Some(class) = self.project.class(node) else {
                 continue;
             };
-            if !class
-                .extends
-                .as_deref()
-                .is_some_and(|name| type_matches(name, supertype))
-            {
+            let extends = class.extends.clone();
+            let satisfies = match extends {
+                Some(name) => self.type_value_matches(&name, supertype),
+                None => false,
+            };
+            if !satisfies {
                 self.push_node(
                     rule,
                     target_type,
@@ -613,12 +647,17 @@ impl Evaluator<'_> {
             let Some(class) = self.project.class(node) else {
                 continue;
             };
-            if !supertypes.iter().all(|supertype| {
-                class
-                    .implements
+            let implemented = class.implements.clone();
+            let mut satisfies = true;
+            for supertype in supertypes {
+                let found = implemented
                     .iter()
-                    .any(|name| type_matches(name, supertype))
-            }) {
+                    .any(|name| self.type_value_matches(name, supertype));
+                if !found {
+                    satisfies = false;
+                }
+            }
+            if !satisfies {
                 self.push_node(
                     rule,
                     target_type,
@@ -752,10 +791,7 @@ impl Evaluator<'_> {
             let Some(method) = self.method(node).cloned() else {
                 continue;
             };
-            let matches = method
-                .return_type
-                .as_deref()
-                .is_some_and(|return_type| type_matches(return_type, type_name));
+            let matches = self.method_returns(&method, type_name);
             if matches == negated {
                 let class = self.project.class(&method.owner).cloned();
                 if let Some(class) = class {
@@ -788,12 +824,9 @@ impl Evaluator<'_> {
             let Some(method) = self.method(node).cloned() else {
                 continue;
             };
-            let bad = type_names.iter().any(|type_name| {
-                method
-                    .return_type
-                    .as_deref()
-                    .is_some_and(|return_type| type_matches(return_type, type_name))
-            });
+            let bad = type_names
+                .iter()
+                .any(|type_name| self.method_returns(&method, type_name));
             if bad && let Some(class) = self.project.class(&method.owner).cloned() {
                 self.push_method(rule, &class, &method, "return type is forbidden");
             }

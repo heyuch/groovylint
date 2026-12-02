@@ -1043,6 +1043,7 @@ mod tests {
         let method = MethodDecl {
             name: "run".to_string(),
             return_type: None,
+            return_type_arguments: Vec::new(),
             is_static: false,
             is_private: false,
             is_public: false,

@@ -124,6 +124,12 @@ pub struct MethodDecl {
     pub name: String,
     /// Return type, if explicitly declared.
     pub return_type: Option<String>,
+    /// Type arguments written on the return type, flattened and in written order:
+    /// `Map<String, List<Order>>` gives `["String", "List", "Order"]`.
+    ///
+    /// Kept because a return type is a dependency, not only a name: a rule that forbids
+    /// returning a `*DO` has to see the argument inside `List<OrderDO>`.
+    pub return_type_arguments: Vec<String>,
     /// Whether the method is declared `static`.
     pub is_static: bool,
     /// Whether the method is declared `private`.

@@ -119,3 +119,50 @@ children = ["domain-module"]
         "domain module has no domain child: {findings:?}"
     );
 }
+
+#[test]
+fn return_type_constraints_see_generic_arguments() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    let sources = [
+        ("acme-billing-domain/build.gradle", ""),
+        (
+            "acme-billing-domain/src/main/groovy/com/acme/domain/FileRepository.groovy",
+            "package com.acme.domain\n\
+             class OutputFileDO {}\n\
+             class FileRepository {\n\
+             \x20 List<OutputFileDO> query() { return null }\n\
+             \x20 String name() { return 'files' }\n\
+             }\n",
+        ),
+    ];
+    let project = project(root, &sources);
+    let config = parse_config(
+        r#"
+version = 1
+[targets]
+do-class = { type = "class", name = "*DO" }
+repository = { type = "class", name = "*Repository" }
+repository-method = { type = "method", in = "repository" }
+[[rule]]
+id = "repository-must-not-return-do"
+target = "repository-method"
+because = "a repository returns page or model, never a DO"
+[rule.must]
+notRawReturnType = ["do-class"]
+"#,
+    )
+    .expect("config parses");
+    let findings = check(&config, &project);
+
+    let reported: Vec<&str> = findings
+        .iter()
+        .filter(|finding| finding.rule == "repository-must-not-return-do")
+        .map(|finding| finding.message.as_str())
+        .collect();
+    assert_eq!(
+        reported.len(),
+        1,
+        "only the generic return type is a violation: {findings:?}"
+    );
+}
