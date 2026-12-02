@@ -237,6 +237,9 @@ states it.
 
 ## 4. Cross-module boundaries: `visibility` on modules
 
+> §11 proposes replacing this section with a structural model of the module tree. Read §4
+> as the current design only, not as the one to implement next.
+
 A module is the one construct the language gives no access modifier, and the one place
 an architecture rule needs one: "this is mine, the rest of the project may not reach
 into it". That is a property of the module, so it is declared as a constraint on a
@@ -686,6 +689,157 @@ unversioned note; the shape is in §7):
   classes, so `extends` needs a `transitive` flag; the project index already holds the
   closure for project classes.
 
+## 11. Module rules as a structural model (proposal, not settled)
+
+> **Status.** Under review; deliberately not implemented. §4 (`visibility`) and the module
+> rows of A.3 describe what the prototype runs today (v3: `visible` with `self:` /
+> `other:`). If this section is adopted those are deleted, not migrated.
+
+### 11.1 The idea
+
+Asking about modules one at a time keeps forcing the same question to be answered from the
+wrong side. A module cannot say who may reach it without inventing a second meaning for a
+word the language already owns (§4). A deny list per layer cannot say "the domain of *my*
+module, not yours" without a relation (§4.1). Both are symptoms of describing a tree node
+by node.
+
+The alternative is to describe the tree. A **group template** is instantiated once per
+real parent module, **roles** bind children by suffix, and each role carries an **allow
+list of role references**. The check is then a match between the declared tree and the
+real one: the model is a pattern, and a project either fits it or names what does not.
+
+```toml
+[[structure.group]]
+id      = "biz"
+match   = { type = "module", path = "*" }
+require = { roles = ["domain", "models"] }        # what makes a module an instance
+because = "02 §2 一个业务模块由这些子模块组成"
+
+  [[structure.group.role]]
+  id      = "adapter"
+  suffix  = "-adapter"
+  max     = 1
+  depends = ["self.application", "self.models"]
+
+  [[structure.group.role]]
+  id      = "application"
+  suffix  = "-application"
+  max     = 1
+  depends = ["self.domain", "self.models", "self.infra", "self.client"]
+
+  [[structure.group.role]]
+  id       = "domain"
+  suffix   = "-domain"
+  required = true
+  max      = 1
+  depends  = ["self.models", "peer.client", "peer.shared-models"]
+
+  [[structure.group.role]]
+  id      = "models"
+  suffix  = "-models"
+  max     = 1
+  depends = []
+```
+
+`depends` is an **allow list**: this role's classes may depend on no module outside the
+set. `suffix` binds a role to a real module (`<instance><suffix>`), `required` says an
+instance must have it, `max = 1` says it may not be duplicated. The role list is itself
+the closed set of allowed children, so `children` and `counts` are absorbed for modelled
+modules; they stay available for a module that no group claims.
+
+### 11.2 Scope of a role reference
+
+| Reference | Binds to | Would have been |
+|---|---|---|
+| `self.domain` | the same group instance | `self:domain` |
+| `peer.client` | every **other** instance of the same group | `other:client`, but stated once instead of in every rule |
+| `group:platform.shared-models` | the named group's role, in every instance | not expressible |
+| `all.models` | every instance of every group (open question 5) | not expressible |
+
+### 11.3 Why `visibility` disappears
+
+An allow list is exhaustive for the modules the model covers, so a boundary is stated by
+omission. With the roles above:
+
+| Role | Names `domain` in `depends`? |
+|---|---|
+| `adapter` | no |
+| `application` | yes, `self.domain` |
+| `domain` | no |
+| `infra` | yes, `self.domain` |
+| `models`, `shared-models`, `client` | no |
+
+`peer.domain` appears in no list, so no other group instance may depend on this instance's
+domain — the same conclusion `visibility = "private"` reaches, but from six omissions that
+cannot disagree with the permitted use, because there is only one statement instead of
+two. The default-value question (public vs private, open item A1) disappears with it.
+
+### 11.4 What it buys
+
+1. **Module identity is derived, not globbed.** Today a target like `name = "*-domain"`
+   matches whatever happens to end in that string, including modules the author never
+   considered. Under a model, "which modules exist" is computed from the instances, so a
+   rule cannot silently match the wrong node.
+2. **`acyclic` becomes config validation.** A cycle in the declared `depends` graph is a
+   config bug, caught by `arch validate` with no sources read. At run time a cycle can
+   only appear through a dependency the allow list already forbids, so the runtime
+   constraint has nothing left to say.
+3. **"Unmodelled module" becomes a finding.** Every module that no group claims is
+   reported. That is the closed-world property a greenfield project wants: the model is
+   the world, and anything outside it is a mistake rather than an unexamined corner.
+4. **Rules reference roles instead of patterns.** `domain-class = { type = "class",
+   in = "biz.domain" }` makes every class-level and package-level rule follow the
+   structure; changing a suffix changes one line.
+5. **Cross-group boundaries become expressible.** "The platform's shared models may be
+   used by everyone, the platform's internals may not" is `group:platform.shared-models`
+   in a list versus nothing.
+
+### 11.5 What the engine must add
+
+1. **Parse `[structure.group]` / `[[structure.group.role]]`** and validate it: a cycle in
+   the declared graph, `required` with `max = 0`, a `peer`/`group:` reference to a role
+   that does not exist, two roles with the same suffix.
+2. **Bind instances.** For each module matching `match`, take its leaf name as the instance
+   name, bind each role to `<instance><suffix>`, and drop the instance when `require` is
+   not satisfied (a top-level tooling module is not a business module).
+3. **Resolve role references** (`self` / `peer` / `group:`) to concrete module ids, failing
+   the config when an instance or role is missing.
+4. **Judge dependencies** on the existing edge table: an edge from any class of role A to
+   any class of role B where B is not in A's allow set is a finding, reported on the
+   class that originates the edge.
+5. **Report unmodelled modules**, with the group and role lists as the message.
+6. **Delete** the v3/v4 module vocabulary (§11.7).
+
+Nothing here touches the parser or fact extraction: modules, containment and the edge table
+already exist, and this is a binding pass plus set comparisons on top of them.
+
+### 11.6 Open questions
+
+1. **Nested modules.** Real trees have a third level. Proposal: a group may `match` inside
+   a role (`match = { in = "biz.infra" }`), so nesting is recursion instead of a second
+   mechanism. Until then, such modules are `except` / baseline material.
+2. **`peer` boundary.** `peer` is "other instances of the same group" only. Reaching across
+   groups needs `group:` spelled out. Confirm the split.
+3. **Severity for unmodelled modules.** `error` makes adoption impossible on an existing
+   tree; `warn` (or baseline) makes it a to-do list. Leaning `warn`.
+4. **`mustDepend`.** An allow list says "may depend on"; nothing says "must". Add a second
+   list, or leave it out? Leaning out — it would force the author to invent dependencies.
+5. **`all.` scope.** "Every instance of every group, including mine" is the plain
+   `all.models`; without it, a dependency on every group's models has to enumerate groups.
+   Include it, or make authoring a group per shared concept the answer?
+6. **Roles and target names share a namespace.** `in = "biz.domain"` should resolve to the
+   role; `arch validate` should reject a target table entry and a role with the same name.
+
+### 11.7 What would be deleted
+
+| Deleted | Replaced by |
+|---|---|
+| `visibility` (`public` / `private` / `{ to }`), the `self` keyword | omission from every `depends` list (`self` becomes a scope, not a value) |
+| module `dependOnlyOn` / `notDependOn` | the role's `depends` |
+| `acyclic` (module, run time) | `arch validate` on the declared graph |
+| `children` / `counts` for modelled modules | the role list, `required`, `max` |
+| §4.1's argument against `other:` | superseded: the relation is now the model itself |
+
 ## Appendix A: reference vocabulary
 
 The complete keyword surface. Everything not listed here does not exist, which is
@@ -737,7 +891,7 @@ diagnostics can talk about it.
 
 | Type | Constraints |
 |---|---|
-| `module` | `dependOnlyOn`, `notDependOn`, `visibility`, `children`, `counts`, `acyclic` |
+| `module` | `dependOnlyOn`, `notDependOn`, `visibility`, `children`, `counts`, `acyclic` — see §11 for the proposal that replaces all of these with a declared structure |
 | `package` | `dependOnlyOn`, `notDependOn` |
 | `class` | `dependOnlyOn`, `notDependOn`, `annotatedWith`, `notAnnotatedWith`, `annotationArgument`, `extend`, `implement`, `exist`, `allMembers`, `allMethods`, `allFields` |
 | `method` | `annotatedWith`, `notAnnotatedWith`, `rawReturnType`, `notRawReturnType`, `allParams`, `visibility` |
