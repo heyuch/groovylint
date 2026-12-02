@@ -933,7 +933,7 @@ diagnostics can talk about it.
 | `module` | `dependOnlyOn`, `notDependOn`, `visibility`, `children`, `counts`, `acyclic` — see §11 for the proposal that replaces all of these with a declared structure |
 | `package` | `dependOnlyOn`, `notDependOn` |
 | `class` | `dependOnlyOn`, `notDependOn`, `annotatedWith`, `notAnnotatedWith`, `annotationArgument`, `extend`, `implement`, `exist`, `allMembers`, `allMethods`, `allFields` |
-| `method` | `annotatedWith`, `notAnnotatedWith`, `rawReturnType`, `notRawReturnType`, `allParams`, `visibility` |
+| `method` | `annotatedWith`, `notAnnotatedWith`, `rawReturnType`, `notRawReturnType`, `allParams`, `visibility`, `returnsConstantOf` |
 | `field` | `annotatedWith`, `notAnnotatedWith`, `type`, `notType` |
 
 Notes that decide behaviour, not syntax:
@@ -958,6 +958,21 @@ Notes that decide behaviour, not syntax:
   target instead — a vacuous truth must never read as a pass.
 - `annotationArgument = { annotation, name, value }` compares the written argument
   text, not a resolved constant.
+- `allMethods` has two forms. The bare selector — `allMethods = { name = "*get*" }` — says
+  every method must satisfy the selector. The quantified form —
+  `allMethods = { match = { name = "getMTName" }, must = { ... } }` — says every method
+  *matching* the selector must satisfy each constraint in `must`, which is what a rule
+  about a method's body needs. `allFields` and `allParams` still have the bare form only;
+  add it there when a rule asks for it.
+- `returnsConstantOf = { from = [...], orNull = <bool> }`: every `return` must be a
+  constant declared by one of the given **class targets**, or `["any"]` for any constant.
+  A constant is `Owner.MEMBER` where the owner is an indexed class declaring `MEMBER` as
+  `static final`, or a bare name resolving to a `static final` field of the class, an
+  ancestor, or a static import. `null` is accepted only with `orNull = true`, which is
+  `false` by default: whether a method may decline to answer is a separate decision from
+  which constants it may answer with. A qualified access on a type the project does not
+  index is accepted only under `["any"]`, because `static final` cannot be verified for
+  it.
 
 ### A.4 Rule keywords
 
