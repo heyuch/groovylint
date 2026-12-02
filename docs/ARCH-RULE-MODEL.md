@@ -162,6 +162,7 @@ project does not maintain a name table:
 
 ```toml
 [[rule]]
+id      = "adapter-not-on-domain"
 target = { type = "class", in = "*-adapter" }
 must   = { notDependOn = ["domain"] }
 ```
@@ -174,12 +175,14 @@ A rule block is `target` + `must` (a map of constraint → arguments) + `because
 
 ```toml
 [[rule]]
+id      = "domain-no-upward"
 target  = "domain"
 must    = { notDependOn = ["application", "adapter", "infrastructure", "web", "persistence"] }
 because = "02 §3.1 domain 只承载领域规则，不能依赖 application/adapter/infrastructure"
 
 # 跨模块的那一半不是规则，是模块自身的可见性（§4）：
 [[rule]]
+id      = "domain-module-private"
 target  = "domain-module"
 must    = { visibility = "private" }
 because = "02 §3.1 domain 只在所属模块内可见，跨模块必须走 client"
@@ -197,6 +200,7 @@ Package-level rules read the same way, because the mechanism is the same:
 
 ```toml
 [[rule]]
+id      = "spi-no-technology"
 target  = "domain-spi"                                  # ..domain..gateway
 must    = { notDependOn = ["persistence", "web", "spring"] }
 because = "02 §3.7 领域仓储接口不依赖任何技术实现，由 infrastructure 实现"
@@ -213,6 +217,7 @@ second selector language:
 
 ```toml
 [[rule]]
+id      = "domain-method-no-transactional"
 target  = "domain-method"
 must    = { notAnnotatedWith = ["org.springframework.transaction.annotation.Transactional"] }
 except  = ["com.acme.billing.domain.service.impl.BillingFileServiceImpl"]   # 存量，见 baseline
@@ -223,6 +228,7 @@ A rule block also carries two optional scoping keywords:
 
 ```toml
 [[rule]]
+id      = "spi-no-persistence-test"
 target   = "domain-spi"
 must     = { notDependOn = ["persistence"] }
 on       = "test"         # default "main"
@@ -247,15 +253,18 @@ module target:
 
 ```toml
 [[rule]]
+id      = "domain-module-private-2"
 target  = "domain-module"
 must    = { visibility = "private" }
 because = "02 §3.1 domain 只在所属模块内可见，跨模块必须走 client"
 
 [[rule]]
+id      = "client-public"
 target  = "client-module"
 must    = { visibility = "public" }        # written out, so nobody has to guess the default
 
 [[rule]]
+id      = "domain-module-wiring"
 target  = "domain-module"                  # the wiring modules may see everything
 must    = { visibility = { to = ["self", "boot-app", "gateway-app"] } }
 ```
@@ -309,22 +318,26 @@ Two constraint shapes are not about a single node but about a set or about membe
 
 ```toml
 [[rule]]
+id      = "use-case-not-in-domain"
 target  = "use-case"
 must    = { exist = false }
 because = "02 §2 Application 是用例编排，属于 application 层，不能落在 domain 或 client"
 
 [[rule]]
-target  = "module"
+id      = "module-composition"
+target  = { type = "module", path = "*" }
 must    = { children = ["adapter", "application", "domain", "infrastructure", "client", "models"],
             counts   = { domain = ">=1", adapter = "<=1", client = "<=1" } }
 because = "02 §2 模块组合只有这几类子模块"
 
 [[rule]]
+id      = "mapper-params-explicit"
 target  = "mapper"
 must    = { allParams = { annotatedWith = ["org.apache.ibatis.annotations.Param"] } }
 because = "08 Mapper 的每个参数必须 @Param 显式声明"
 
 [[rule]]
+id      = "tenant-model-shape"
 target  = "tenant-model"
 must    = { extend    = "com.acme.platform.BaseDataVerPoModel",
             implement = ["com.acme.platform.TenantCodeAware"],
@@ -350,6 +363,7 @@ collection = { type = "type", name = ["java.lang.Iterable", "java.util.Collectio
                array = true }
 
 [[rule]]
+id      = "load-returns-single"
 target  = "repository-load"
 must    = { notRawReturnType = ["collection", "page", "java.util.Optional"],
             notAnnotatedWith  = ["Nullable"] }
@@ -381,62 +395,74 @@ definitions are abbreviated: the ones from §2 are reused, `api-class`, `api-met
 ```toml
 # ── dependency direction ────────────────────────────────────────────────
 [[rule]]
+id      = "domain-no-upward-2"
 target  = "domain"
 must    = { notDependOn = ["application", "adapter", "infrastructure", "web", "persistence",
                            "app-context"] }
 because = "02 §3.1 domain 只承载领域规则"
 
 [[rule]]
+id      = "domain-module-private-3"
 target  = "domain-module"
 must    = { visibility = "private" }
 because = "02 §3.1 domain 只在所属模块内可见"
 
 [[rule]]
+id      = "models-stable"
 target  = "models"
 must    = { notDependOn = ["application", "adapter", "infrastructure", "domain"] }
 because = "02 §3.2 模型模块只放稳定业务模型"
 
 [[rule]]
+id      = "client-no-upward"
 target  = "client"
 must    = { notDependOn = ["application", "adapter", "infrastructure", "domain", "spring",
                            "app-context"] }
 because = "02 §3.3 client 只暴露跨模块契约"
 
 [[rule]]
+id      = "adapter-only-application"
 target  = "adapter"
 must    = { notDependOn = ["domain", "infrastructure"] }
 because = "02 §3.4 adapter 只调用 application（本模块的 application 不在 deny 列表里）"
 
 [[rule]]
+id      = "application-only-domain-and-client"
 target  = "application"
 must    = { notDependOn = ["adapter", "infrastructure"] }
 because = "02 §3.5 application 只依赖本模块 domain 与提供方 client"
 
 [[rule]]
+id      = "application-module-private"
 target  = "application-module"
 must    = { visibility = "private" }
 because = "02 §3.5 application 不对其他模块暴露"
 
 [[rule]]
+id      = "infrastructure-downward"
 target  = "infrastructure"
 must    = { notDependOn = ["adapter", "application"] }
 because = "02 §3.6 infrastructure 只向下依赖本模块 domain"
 
 [[rule]]
+id      = "infrastructure-module-private"
 target  = "infrastructure-module"
 must    = { visibility = "private" }
 
 [[rule]]
+id      = "domain-service-no-context"
 target  = "domain-service"
 must    = { notDependOn = ["app-context"] }
 because = "07 §2 domain service 用依赖注入，上下文由入参传入"
 
 # ── annotations and placement ──────────────────────────────────────────
 [[rule]]
+id      = "domain-service-annotated"
 target  = "domain-service"
 must    = { annotatedWith = "org.springframework.stereotype.Service" }
 
 [[rule]]
+id      = "service-impl-placement"
 target  = "service-impl-outside"        # *ServiceImpl classes, wherever they live
 because = "07 §3 Service 实现统一放 service.impl，与接口包分开"
 [rule.must]
@@ -449,20 +475,24 @@ name = "*ServiceImpl"
 not  = { type = "class", in = "service-impl" }
 
 [[rule]]
+id      = "use-case-not-in-client"
 target  = "use-case"
 must    = { exist = false }
 
 [[rule]]
+id      = "enum-implements-base"
 target  = "business-enum"
 must    = { implement = "com.acme.platform.enums.BaseEnum" }
 because = "07 §5 业务枚举必须 implements BaseEnum"
 
 [[rule]]
+id      = "api-method-security"
 target  = "api-method"
 must    = { annotatedWith = ["com.acme.platform.ApiSecurity"] }
 because = "07 §6 每个启用的业务 HTTP 方法必须声明 @ApiSecurity"
 
 [[rule]]
+id      = "api-class-scope"
 target  = "api-class"
 must    = { annotatedWith    = ["com.acme.platform.ApiScope"],
             notAnnotatedWith = ["TenantScoped", "PlatformScoped"] }
@@ -470,33 +500,39 @@ because = "07 §6 @ApiScope 决定请求上下文，旧注解不再参与解析"
 
 # ── repository naming contract ─────────────────────────────────────────
 [[rule]]
+id      = "query-returns-page"
 target  = "repository-query"
 must    = { rawReturnType = "page" }
 because = "02 §4 query 前缀表示分页查询"
 
 [[rule]]
+id      = "get-not-page"
 target  = "repository-get"
 must    = { notRawReturnType = ["page"] }
 
 [[rule]]
+id      = "load-returns-single-2"
 target  = "repository-load"
 must    = { notRawReturnType = ["collection", "page", "java.util.Optional"],
             notAnnotatedWith  = ["Nullable"] }
 
 # ── package layout inside a module ─────────────────────────────────────
 [[rule]]
+id      = "http-no-repository"
 target  = "api-class"                   # classes in the ..adapter..http packages
 must    = { notDependOn = ["repository", "persistence"] }
 because = "02 §3.9 HTTP 入口只编排用例，不直接访问仓储与持久化"
 
 # ── module composition ─────────────────────────────────────────────────
 [[rule]]
-target  = "module"
+id      = "module-composition-2"
+target  = { type = "module", path = "*" }
 must    = { children = ["adapter", "application", "domain", "infrastructure", "client", "models"],
             counts   = { domain = ">=1", adapter = "<=1", client = "<=1" } }
 
 [[rule]]
-target  = "module"
+id      = "modules-acyclic"
+target  = { type = "module", path = "*" }
 must    = { acyclic = true }
 because = "02 §5 模块之间不得成环"
 ```
@@ -554,7 +590,7 @@ require editing the baseline file, which is reviewable.
 | `visible = [...]` on a package | `visibility` on the module; a package needs a deny rule |
 | `deny = [...]` | `notDependOn = [...]` on the same target |
 | `exemptFrom = [...]` on a rule | `except = [...]` node list, or `baseline` |
-| `parent` / `children` / `counts` containment rule | `children` / `counts` constraints on `target = "module"` |
+| `parent` / `children` / `counts` containment rule | `children` / `counts` constraints on a module target |
 | `check = "package-root"` | a negative class target (`not = { type = "class", in = <package> }`) with `exist = false` |
 | `check = "declared-dependency"` | unchanged, phase 5 |
 | `nameAliases` / `pathAliases` | a list in `name` / `in` |
@@ -569,6 +605,9 @@ Settled:
 | Severity | One project default, `severity` overridable per rule block | The default keeps today's behaviour: a violation fails the build |
 | Source set | Rules check **main** by default; `on = "test"` is explicit | Test architecture needs its own rule blocks, and can never inherit a `*-domain` target by accident |
 | `target = "any"` | **Not part of the language** | A constraint is written per target type, so every diagnostic names the kind of node it found. Reconsider only with a concrete case |
+| `rawReturnType` / `notRawReturnType` | Compare the **written** return type, generic arguments and all | `notRawReturnType = ["do-class"]` catches `List<OrderDO>`, which is the leak a client rule is written for. This is stricter than ArchUnit's `haveRawReturnType`, which erases generics and misses it |
+| Quantified members | `allMethods = { match = ..., must = ... }`, likewise `allFields` / `allParams` | A selector alone was an accident of the first release: a real rule needs "for every method matching X, Y holds". The bare selector form is kept as the `match`-only shorthand |
+| `returnsConstantOf` shape | One keyword; `orNull` is a **boolean flag**, not a `"null"` entry in `from` | The two questions are separate — which constants are acceptable, and whether the method may decline — and a list mixing them can be validated for neither |
 | Where the config lives | **One file at the repository root** | Module ownership is expressed by target names and `except`, not by file ownership; `arch lint-config` reports unused targets so a stale section is visible |
 
 Still open, and why they can wait:
@@ -902,6 +941,8 @@ Notes that decide behaviour, not syntax:
 - `dependOnlyOn` / `notDependOn` take **target names only**, in any module. No prefix,
   no relation: "my own module's copy is allowed" is expressed by *not naming it* in a
   deny list (§4.1).
+- `acyclic` ignores the target's nodes: it judges the whole module graph. The target has
+  to be a module target, and its value has to be `true`; nothing else about it matters.
 - `visibility` is module-only and states who may depend on the module: `"public"` (the
   default), `"private"`, or `{ to = [...] }` with module target names plus the keyword
   `self`. It is a constraint on a module target, never an attribute of a target — a
