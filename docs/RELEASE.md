@@ -137,33 +137,40 @@ gradle check --refresh-dependencies
 org.bouncycastle.openpgp.PGPException: cannot recognise keyAlgorithm: 18
 ```
 
-Algorithm 18 is EdDSA: the secret is an Ed25519 key and Gradle's in-memory signatory
-cannot sign with it. Nothing was uploaded — the failure happens before the deploy — so
-the fix is to replace the key and re-run, not to publish a new version.
+Algorithm 18 is **ECDH**, an encryption key. BouncyCastle's signer builds a signature for
+1, 3 (RSA), 17 (DSA), 19 (ECDSA), 22 (EdDSA), 27 (Ed25519) and 28 (Ed448) — and nothing
+else, in every version Gradle ships. So this error means the stored secret is not the
+signing key: it is the encryption subkey that GnuPG creates alongside an Ed25519 primary
+key, exported on its own.
 
-Generate a signing-only RSA key (Gradle, BouncyCastle and Central all handle it without
-special cases):
+`gpg --export-secret-keys <SUBKEY_ID>`, `--export-secret-subkeys`, and some GUI "export
+secret key" actions all produce exactly that. The Gradle version is irrelevant.
+
+Diagnose with the packet listing, which prints the algorithm of every key in the file:
 
 ```bash
-gpg --quick-generate-key "heyuch (release signing) <you@example.com>" rsa4096 sign 2y
-gpg --list-secret-keys --keyid-format=long          # note the key id
-gpg --armor --export-secret-keys <KEY_ID> > release-signing.asc
-gpg --armor --export <KEY_ID> | curl -T - https://keys.openpgp.org
+gpg --list-secret-keys --keyid-format=long
+# sec   ed25519/AAAABBBB…  [SC]  <- primary, signs (algorithm 22)
+# ssb   cv25519/CCCCDDDD…  [E]   <- subkey, encrypts (algorithm 18)
+
+gpg --export-secret-keys --armor <PRIMARY_KEY_ID> > release-signing.asc
+gpg --list-packets release-signing.asc | grep -E "secret key packet|algo [0-9]+"
+# the first `:secret key packet:` must say algo 22 (or 1/3 for RSA)
 ```
 
-Then replace both secrets on the `release` environment (multi-line values must come
-from a file, not an inline flag) and re-run the workflow:
+Replace the secret from a file — a multi-line value cannot be passed inline — and re-run;
+nothing was published, so no version bump is needed:
 
 ```bash
 gh secret set --env release GPG_PRIVATE_KEY < release-signing.asc
-gh secret set --env release GPG_PASSPHRASE
+gh secret set --env release GPG_PASSPHRASE    # the passphrase of that key
 gh workflow run release.yml --ref main
 rm release-signing.asc
 ```
 
-The alternative — keeping the Ed25519 key and switching the build to `useGpgCmd()` —
-puts the private key on the runner's disk and needs GnuPG in the image, which is worse
-for the same result.
+There is no need to switch to RSA: an Ed25519 primary key signs fine, as long as the
+export is the primary key rather than its encryption subkey. Switching to RSA is only the
+answer when the error names an algorithm the signer genuinely cannot do with any key.
 
 ## 8. Adding a platform
 
