@@ -33,9 +33,12 @@ jobs:
           - platform: osx-aarch64
             runner: macos-15
             target: aarch64-apple-darwin
+          # musl, not gnu: a gnu binary built on ubuntu-22.04 needs glibc 2.35 on the
+          # machine that runs it, which excludes CentOS 7, Amazon Linux 2 and Debian 10.
+          # The workspace has no C dependencies, so the static target builds as-is.
           - platform: linux-x86_64
             runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
+            target: x86_64-unknown-linux-musl
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -185,9 +188,14 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.GPG_PRIVATE_KEY }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.GPG_PASSPHRASE }}
 
+      # The signing key is passed here as well as to the Central step: the publishing
+      # plugins create sign tasks for every publication in the project, and a step that
+      # leaves them without a signatory fails at execution rather than at publication.
       - name: Publish the plugin to the Gradle Plugin Portal
         working-directory: gradle-plugin
         run: ./gradlew publishPlugins --no-configuration-cache --stacktrace
         env:
           GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
           GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.GPG_PRIVATE_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.GPG_PASSPHRASE }}

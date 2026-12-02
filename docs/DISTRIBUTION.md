@@ -25,7 +25,11 @@ manual `workflow_dispatch` for retries). Publishing a Maven Central coordinate i
 permanent, so the trigger is the deliberate act, not a tag push.
 
 1. `native` builds `groovylint` for every platform in the matrix and uploads each
-   binary as an artifact. This is where the full test suite runs.
+   binary as an artifact. This is where the full test suite runs. Linux is built for
+   `x86_64-unknown-linux-musl`, not gnu: a gnu binary built on the runner needs that
+   runner's glibc version on every machine that executes it, which rules out CentOS 7,
+   Amazon Linux 2 and Debian 10. There are no C dependencies, so the static target costs
+   one word in the matrix.
 2. `publish` runs on the `release` environment — the only place the signing key and
    the Central token exist, so a job that forgets `environment: release` gets empty
    strings and fails at signing rather than publishing something unsigned.
@@ -39,8 +43,9 @@ permanent, so the trigger is the deliberate act, not a tag push.
 5. Then `publishToMavenCentral` (plugin, marker, sources, javadoc, signed) and
    `publishPlugins` (Plugin Portal).
 
-Secret names on the environment and the names the build reads differ, so the mapping
-lives in one place in the workflow:
+The account setup these secrets come from, and the checks to run after the pipeline,
+are in [`RELEASE.md`](RELEASE.md). Secret names on the environment and the names the
+build reads differ, so the mapping lives in one place in the workflow:
 
 | Environment secret | Read by the build as |
 |---|---|

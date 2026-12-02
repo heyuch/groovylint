@@ -91,7 +91,7 @@ CLI directly from the plugin jar, extract
 ## Supported platforms
 
 - macOS Apple Silicon (`osx-aarch64`)
-- Linux x86_64 (`linux-x86_64`)
+- Linux x86_64 (`linux-x86_64`), statically linked — no glibc version requirement
 
 The plugin fails with a clear error on unsupported platforms. Windows and Intel
 macOS are not part of the first release.
