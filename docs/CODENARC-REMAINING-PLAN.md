@@ -1,0 +1,216 @@
+# Remaining CodeNarc differences: mechanism plan
+
+This document is the durable work log for the remaining CodeNarc fixture
+differences.  It is deliberately organized by missing *mechanism*, not by rule,
+because most of the remaining rules share the same underlying gap.
+
+## Current baseline
+
+```text
+2959 corpus cases
+2451 matching CodeNarc
+ 365 known differences
+  55 blocked by our parser
+ 143 cases for rules we do not implement
+```
+
+The fixture ledger remains in `fixtures/codenarc/known-differences.tsv`.  A
+batch is only committed when `cargo test -p groovylint-rules --test
+codenarc_fixtures` is green after `refresh_known_differences.py`; a failed
+attempt is reverted and recorded below instead of being hidden in the ledger.
+
+## Mechanism phases
+
+| Phase | Mechanism | Representative rules | Approx. cases | Status |
+|---|---|---|---:|---|
+| 1 | Trivia / token stream | `Space*`, `Indentation`, `TrailingComma`, blank-line rules | 80 | partial |
+| 2 | Semantic index / types | `ImplementationAsType`, `MissingOverrideAnnotation`, `CloseWithoutCloseable`, JDBC/Date/logger rules | 50 | partial |
+| 3 | Scope / binding graph | unused variables, parameters, imports, private members | 18 | pending |
+| 4 | Control flow / dataflow | unnecessary if/null checks, duplicate constants, instance checks | 25 | pending |
+| 5 | Parser / AST completeness | destructuring, `var`, modifier order, empty statements, labels, map colons | 55+ | pending |
+| 6 | Rule configuration model | `IllegalClassMember`, `FieldName`, `NoDef`, package/path rules | 20 | pending |
+| 7 | Javadoc / comment model | empty and missing Javadoc tag rules | 10 | pending |
+| 8 | Metrics / external data | `CrapMetric`, size/count edge cases | 5 | pending |
+
+The counts overlap: a rule can need both parser and semantic information.
+
+## Phase 1: trivia / token stream
+
+### Gap
+
+AST nodes have source spans, but whitespace, newlines, comments and punctuation
+adjacency are discarded.  Formatting rules currently re-scan raw source and
+guess at braces, blank lines, and commas.
+
+### Proposed mechanism
+
+- Add a token view over `ParseOutput.tokens` with:
+  - token kind and exact range;
+  - leading/trailing trivia ranges (spaces, tabs, newlines, comments);
+  - matching delimiters for braces, parentheses and brackets;
+  - line-start and indentation metadata.
+- Expose a small query API to rules:
+  - `token_before/after(span)`;
+  - `leading_trivia(span)`, `trailing_trivia(span)`;
+  - `is_first_on_line(span)`, `line_start(span)`;
+  - `matching_brace(span)` / `opening_brace_of(block)`.
+- Migrate formatting rules to this API in small batches.
+
+### Acceptance
+
+- `Space*` and blank-line rules use token/trivia queries rather than ad-hoc
+  character scans.
+- `TrailingComma` sees the real token before the closing bracket.
+- `Indentation` gets a dedicated state machine on top of the token stream.
+
+## Phase 2: semantic index / types
+
+### Gap
+
+Many rules use simple names and local comments as a substitute for type
+information.
+
+### Proposed mechanism
+
+- Per-file symbol table:
+  - imports: normal, alias, star, static;
+  - package and default imports;
+  - classes, interfaces, traits, enums;
+  - fields, methods, parameters, return types;
+  - annotations with qualified name and span.
+- Lightweight class hierarchy:
+  - local `extends` / `implements`;
+  - built-in JDK types and external names from imports;
+  - optional project-level index for cross-file inheritance.
+- Expression type inference:
+  - literals, `new`, casts, fields, variables, method returns;
+  - arrays and generics as far as the AST preserves them.
+
+### Acceptance
+
+- `CloseWithoutCloseable`, `MissingOverrideAnnotation`, `ImplementationAsType`,
+  JDBC/Date/logger rules no longer rely on local string heuristics.
+
+## Phase 3: scope / binding graph
+
+### Gap
+
+Unused rules currently collect names file-wide; assignment targets, parameters,
+imports and shadowing are not modeled consistently.
+
+### Proposed mechanism
+
+- Scope stack: script, class, method, block, closure.
+- Declarations and references with binding IDs.
+- Read/write distinction and import usage.
+- Closure parameters and implicit `it`.
+
+### Acceptance
+
+- Unused variable/parameter/import/private-member rules all use the same
+  reference graph.
+
+## Phase 4: control flow / dataflow
+
+### Gap
+
+Several rules need to know whether a branch always returns, whether an
+expression is constant, or whether a value can be null.
+
+### Proposed mechanism
+
+- Lightweight CFG over statements.
+- Return/throw reachability.
+- Constant and Groovy-truth evaluation for literals and collections.
+- Null-state facts for simple locals and fields.
+- Assignment liveness for discarded objects/arrays.
+
+## Phase 5: parser / AST completeness
+
+### Gap
+
+55 cases are rejected before any rule runs.
+
+### Work list
+
+- destructuring declarations;
+- `var`;
+- modifier order (`def static`, `volatile` after type);
+- empty for/while statements;
+- labels and empty statements;
+- map-entry colon variants;
+- closure/lambda arrow variants;
+- untyped static fields currently parsed as expression statements;
+- annotation fully-qualified names and spans.
+
+The parser budget is pinned at 55.  Parser work must be its own commit and must
+not increase the budget.
+
+## Phase 6: rule configuration model
+
+### Gap
+
+`RuleProperties` is a string map.  It cannot distinguish absent from explicitly
+null, and generic `applyTo*`/wildcard/annotation filters are implemented
+inconsistently.
+
+### Proposed mechanism
+
+- Typed property accessors (bool, int, regex, list, nullable).
+- Explicit-null sentinel for rules whose CodeNarc defaults are disabled by null.
+- Shared wildcard/applyTo/annotation filter helpers.
+
+## Phase 7: Javadoc / comments
+
+### Gap
+
+Doc comments are not attached to declarations.
+
+### Proposed mechanism
+
+- Preserve doc-comment trivia.
+- Attach `/** ... */` to class/method/field.
+- Parse tags with values, descriptions and line spans.
+
+## Phase 8: metrics / external data
+
+- `CrapMetric` needs coverage input; keep it out of pure static analysis until a
+  coverage source is defined.
+- Size/count rules need parser and line-count fixes only.
+
+## Attempt log
+
+Newest entries first.
+
+### 2026-12-04 — baseline
+
+- Recorded the `2445 / 371` snapshot.
+
+### 2026-12-04 — first Phase 1 / Phase 2 attempts
+
+Phase 1, formatting/blank lines:
+
+- Fixed `BlockStartsWithBlankLine/001` (inline statement after `{`) and
+  `ClassStartsWithBlankLine/041` (empty class).
+- `BlockStartsWithBlankLine/005/006/009` needed closure-arrow exceptions; these
+  now pass.
+- Did **not** add a general token/trivia API yet.
+- `MissingBlankLineAfterImports` remains blocked by fixtures containing an
+  unexpanded `$lastImport` placeholder.
+- `ClassStartsWithBlankLine/027/028` need anonymous class bodies to participate
+  in class-start checks.
+
+Phase 2, semantic/type:
+
+- Fixed `CloseWithoutCloseable` for script-level/private/arg close methods,
+  `void` return type, and built-in `InputStream` / `Channel` hierarchies.
+- The remaining type rules still need a real import/class/expression type
+  index; no project-wide resolver was added.
+
+Result after this attempt:
+
+```text
+2451 matching
+ 365 known differences
+  55 parser-blocked
+```

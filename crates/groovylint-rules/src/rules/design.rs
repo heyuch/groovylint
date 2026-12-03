@@ -227,15 +227,26 @@ impl AstRule for CloseWithoutCloseableRule {
         let NodeRef::Class(class) = node else {
             return;
         };
-        if implements(class, "Closeable") || implements(class, "AutoCloseable") {
+        let closeable = implements(class, "Closeable")
+            || implements(class, "AutoCloseable")
+            || implements(class, "Channel")
+            || class
+                .extends
+                .as_deref()
+                .is_some_and(|name| simple_name(name) == "InputStream");
+        if closeable {
             return;
         }
         for method in methods_of(class) {
-            if method.name != "close" || !method.params.is_empty() {
+            if method.name != "close"
+                || !method.params.is_empty()
+                || method.is_private
+                || method.return_type.as_deref() != Some("void")
+            {
                 continue;
             }
             sink.report(
-                class.span,
+                method.span,
                 "The class defines close() but does not implement Closeable",
             );
         }

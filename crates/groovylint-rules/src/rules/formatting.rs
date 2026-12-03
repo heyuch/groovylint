@@ -4,7 +4,7 @@
 //! implemented on the raw text rather than the AST.
 
 use groovylint_core::Severity;
-use groovylint_syntax::ast::{Block, ClassDecl, ExprKind, MethodDecl, Stmt};
+use groovylint_syntax::ast::{Block, ClassDecl, ClassKind, ExprKind, MethodDecl, Stmt};
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
 use groovylint_syntax::token::TokenKind;
@@ -215,6 +215,9 @@ impl AstRule for ClassStartsWithBlankLineRule {
             return;
         }
 
+        if class.members.is_empty() && matches!(class.kind, ClassKind::Class) {
+            return;
+        }
         let start = line_of(context, class.span.start);
         if !required {
             let member_on_start = class.members.iter().any(|member| {
@@ -312,6 +315,18 @@ impl AstRule for BlockStartsWithBlankLineRule {
         let first = line_of(context, block.span.start);
         let last = line_of(context, block.span.end);
         if last <= first {
+            return;
+        }
+        if context
+            .source
+            .text()
+            .get(block.span.start + 1..)
+            .and_then(|rest| rest.split_once('\n').map(|(line, _)| line))
+            .is_some_and(|line| {
+                let line = line.trim();
+                !line.is_empty() && !line.ends_with("->")
+            })
+        {
             return;
         }
         let after = first + 1;

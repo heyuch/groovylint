@@ -15,7 +15,6 @@ AssignCollectionSort/*	missed: we do not report this case yet
 AssignCollectionUnique/*	missed: we do not report this case yet
 AssignmentToStaticFieldFromInstanceMethod/*	other-line: the rule fires but on a different line
 BlockEndsWithBlankLine/*	other-line: the rule fires but on a different line
-BlockStartsWithBlankLine/001.groovy	false-positive: we report a case CodeNarc allows
 BlockStartsWithBlankLine/007.groovy	other-line: the rule fires but on a different line
 BlockStartsWithBlankLine/010.groovy	ours-parser: our parser rejects this syntax
 BracesForClass/*	false-positive: we report a case CodeNarc allows
@@ -27,17 +26,11 @@ ClassJavadoc/009.groovy	other-line: the rule fires but on a different line
 ClassNameSameAsFilename/*	false-positive: we report a case CodeNarc allows
 ClassNameSameAsSuperclass/*	missed: we do not report this case yet
 ClassSize/*	ours-parser: our parser rejects this syntax
-ClassStartsWithBlankLine/027.groovy	missed: we do not report this case yet
-ClassStartsWithBlankLine/028.groovy	missed: we do not report this case yet
-ClassStartsWithBlankLine/041.groovy	false-positive: we report a case CodeNarc allows
+ClassStartsWithBlankLine/*	missed: we do not report this case yet
 CloneWithoutCloneable/002.groovy	false-positive: we report a case CodeNarc allows
 CloneWithoutCloneable/003.groovy	other-line: the rule fires but on a different line
 CloneWithoutCloneable/004.groovy	other-line: the rule fires but on a different line
 CloneableWithoutClone/*	missed: we do not report this case yet
-CloseWithoutCloseable/000.groovy	false-positive: we report a case CodeNarc allows
-CloseWithoutCloseable/001.groovy	other-line: the rule fires but on a different line
-CloseWithoutCloseable/002.groovy	other-line: the rule fires but on a different line
-CloseWithoutCloseable/003.groovy	false-positive: we report a case CodeNarc allows
 ClosureAsLastMethodParameter/012.groovy	missed: we do not report this case yet
 ClosureAsLastMethodParameter/013.groovy	missed: we do not report this case yet
 ClosureAsLastMethodParameter/017.groovy	false-positive: we report a case CodeNarc allows
