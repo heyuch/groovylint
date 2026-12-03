@@ -22,6 +22,8 @@ struct NameCollector<'a> {
     member_names: BTreeSet<String>,
     class_names: &'a BTreeSet<String>,
     assignment_targets: BTreeSet<(String, usize, usize)>,
+    record_calls: bool,
+    implicit_calls_only: bool,
 }
 
 impl AstVisitor for NameCollector<'_> {
@@ -71,7 +73,8 @@ impl AstVisitor for NameCollector<'_> {
                     Some(receiver) => self.reaches_this(receiver),
                 };
                 self.member_names.insert(member_name(name).to_string());
-                if reaches {
+                if reaches && self.record_calls && (!self.implicit_calls_only || receiver.is_none())
+                {
                     self.names.insert(member_name(name).to_string());
                 }
             }
@@ -178,6 +181,8 @@ fn collect_names(script: &Script) -> (BTreeSet<String>, BTreeSet<String>) {
         member_names: BTreeSet::new(),
         class_names: &class_names,
         assignment_targets: BTreeSet::new(),
+        record_calls: true,
+        implicit_calls_only: false,
     };
     traverse::walk_script(script, &mut collector);
     (collector.names, collector.member_names)
@@ -189,6 +194,26 @@ fn names_in_method(method: &MethodDecl, class_names: &BTreeSet<String>) -> BTree
         member_names: BTreeSet::new(),
         class_names,
         assignment_targets: BTreeSet::new(),
+        record_calls: true,
+        implicit_calls_only: false,
+    };
+    if let Some(body) = &method.body {
+        traverse::walk_block(body, &mut collector);
+    }
+    collector.names
+}
+
+fn variable_names_in_method(
+    method: &MethodDecl,
+    class_names: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    let mut collector = NameCollector {
+        names: BTreeSet::new(),
+        member_names: BTreeSet::new(),
+        class_names,
+        assignment_targets: BTreeSet::new(),
+        record_calls: true,
+        implicit_calls_only: true,
     };
     if let Some(body) = &method.body {
         traverse::walk_block(body, &mut collector);
@@ -710,15 +735,27 @@ impl Rule for UnusedVariableRule {
     }
 }
 
-impl FileRule for UnusedVariableRule {
-    fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
-        let used = names_in_script(context.script);
+impl UnusedVariableRule {
+    fn check_block(
+        &self,
+        body: &groovylint_syntax::ast::Block,
+        used: &BTreeSet<String>,
+        sink: &mut DiagnosticSink<'_>,
+    ) {
         let mut declarations = Vec::new();
         let mut collector = DeclarationCollector {
             declarations: &mut declarations,
         };
-        traverse::walk_script(context.script, &mut collector);
+        traverse::walk_block(body, &mut collector);
+        self.check_declarations(declarations, used, sink);
+    }
 
+    fn check_declarations(
+        &self,
+        declarations: Vec<(String, groovylint_core::Span)>,
+        used: &BTreeSet<String>,
+        sink: &mut DiagnosticSink<'_>,
+    ) {
         for (name, span) in declarations {
             if used.contains(&name)
                 || self
@@ -729,6 +766,58 @@ impl FileRule for UnusedVariableRule {
                 continue;
             }
             sink.report(span, format!("Variable [{name}] is never referenced"));
+        }
+    }
+}
+
+impl FileRule for UnusedVariableRule {
+    fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
+        let class_names = declared_class_names(context.script);
+        let mut top_declarations = Vec::new();
+        let mut top_used = BTreeSet::new();
+        for item in &context.script.items {
+            let Item::Statement(statement) = item else {
+                continue;
+            };
+            let mut collector = NameCollector {
+                names: BTreeSet::new(),
+                member_names: BTreeSet::new(),
+                class_names: &class_names,
+                assignment_targets: BTreeSet::new(),
+                record_calls: true,
+                implicit_calls_only: true,
+            };
+            traverse::walk_stmt(statement, &mut collector);
+            top_used.extend(collector.names);
+            let mut declarations = Vec::new();
+            let mut declarations_collector = DeclarationCollector {
+                declarations: &mut declarations,
+            };
+            traverse::walk_stmt(statement, &mut declarations_collector);
+            top_declarations.extend(declarations);
+        }
+        self.check_declarations(top_declarations, &top_used, sink);
+
+        for item in &context.script.items {
+            match item {
+                Item::Method(method) => {
+                    let used = variable_names_in_method(method, &class_names);
+                    if let Some(body) = &method.body {
+                        self.check_block(body, &used, sink);
+                    }
+                }
+                Item::Class(class) => {
+                    for member in &class.members {
+                        if let Item::Method(method) = member {
+                            let used = variable_names_in_method(method, &class_names);
+                            if let Some(body) = &method.body {
+                                self.check_block(body, &used, sink);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
     }
 }
