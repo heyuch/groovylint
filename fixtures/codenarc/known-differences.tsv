@@ -83,7 +83,6 @@ ImplementationAsType/007.groovy	missed: we do not report this case yet
 ImplementationAsType/008.groovy	ours-parser: our parser rejects this syntax
 ImplementationAsType/009.groovy	missed: we do not report this case yet
 ImplicitClosureParameter/*	false-positive: we report a case CodeNarc allows
-ImportFromSamePackage/*	missed: we do not report this case yet
 InconsistentPropertySynchronization/*	missed: we do not report this case yet
 Indentation/001.groovy	other-line: the rule fires but on a different line
 Indentation/003.groovy	other-line: the rule fires but on a different line
@@ -154,7 +153,6 @@ SystemOutPrint/*	other-line: the rule fires but on a different line
 ThisReferenceEscapesConstructor/*	other-line: the rule fires but on a different line
 TrailingComma/*	missed: we do not report this case yet
 TrailingWhitespace/*	other-line: the rule fires but on a different line
-UnnecessaryCatchBlock/*	false-positive: we report a case CodeNarc allows
 UnnecessaryCollectCall/*	false-positive: we report a case CodeNarc allows
 UnnecessaryDefInFieldDeclaration/*	ours-parser: our parser rejects this syntax
 UnnecessaryDefInMethodDeclaration/000.groovy	ours-parser: our parser rejects this syntax

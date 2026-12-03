@@ -94,7 +94,7 @@ impl FileRule for ImportFromSamePackageRule {
             return;
         };
         for import in &context.script.imports {
-            if import.is_static || is_wildcard(import) || has_renaming_alias(import) {
+            if import.is_static || has_renaming_alias(import) {
                 continue;
             }
             if package_name(&import.path) != package.name {

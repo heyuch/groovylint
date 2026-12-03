@@ -1803,20 +1803,27 @@ impl AstRule for UnnecessaryCatchBlockRule {
         let NodeRef::Stmt(Stmt::Try(try_stmt)) = node else {
             return;
         };
-        for catch in &try_stmt.catches {
-            let statements = &catch.body.statements;
-            if statements.len() != 1 {
-                continue;
-            }
-            let Stmt::Throw(throw_stmt) = &statements[0] else {
-                continue;
-            };
-            let Some(name) = &catch.param_name else {
-                continue;
-            };
-            if variable_name(&throw_stmt.value) != Some(name.as_str()) {
-                continue;
-            }
+        let bad: Vec<_> = try_stmt
+            .catches
+            .iter()
+            .filter(|catch| {
+                let statements = &catch.body.statements;
+                if statements.len() != 1 {
+                    return false;
+                }
+                let Stmt::Throw(throw_stmt) = &statements[0] else {
+                    return false;
+                };
+                catch
+                    .param_name
+                    .as_deref()
+                    .is_some_and(|name| variable_name(&throw_stmt.value) == Some(name))
+            })
+            .collect();
+        if bad.len() != try_stmt.catches.len() {
+            return;
+        }
+        for catch in bad {
             sink.report(
                 catch.span,
                 "The catch block only rethrows the exception and can be removed",
