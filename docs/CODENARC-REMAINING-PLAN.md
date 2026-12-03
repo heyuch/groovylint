@@ -11,8 +11,8 @@ Final review and prioritized next steps:
 
 ```text
 2959 corpus cases
-2617 matching CodeNarc
- 199 known differences
+2618 matching CodeNarc
+ 198 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -33,7 +33,7 @@ attempt is reverted and recorded below instead of being hidden in the ledger.
 | 5 | Parser / AST completeness | destructuring, `var`, modifier order, empty statements, labels, map colons | 55+ | blocked |
 | 6 | Rule configuration model | `IllegalClassMember`, `FieldName`, `NoDef`, package/path rules | 20 | partial |
 | 7 | Javadoc / comment model | empty and missing Javadoc tag rules | 10 | partial |
-| 8 | Metrics / external data | `CrapMetric`, size/count edge cases | 5 | pending |
+| 8 | Metrics / external data | `CrapMetric`, size/count edge cases | 5 | partial |
 
 The counts overlap: a rule can need both parser and semantic information.
 
@@ -344,6 +344,8 @@ Phase 2, semantic/type:
   package. Both cases pass.
 - `PackageNameMatchesFilePath` now normalizes path separators to dots and strips
   the source extension before comparing. All 3 cases pass.
+- Phase 8 started: `ParameterCount` ignores `@Override` methods. One case
+  passes; `ClassSize` / `MethodSize` remain parser-blocked.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -355,7 +357,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2617 matching
- 199 known differences
+2618 matching
+ 198 known differences
   55 parser-blocked
 ```

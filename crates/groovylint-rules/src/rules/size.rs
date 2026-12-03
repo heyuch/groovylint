@@ -494,6 +494,13 @@ impl FileRule for ParameterCountRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
         for class in classes(context.script) {
             for method in methods(class) {
+                if method
+                    .annotations
+                    .iter()
+                    .any(|annotation| crate::rules::util::simple_name(annotation) == "Override")
+                {
+                    continue;
+                }
                 if method.params.len() > self.max_parameters {
                     sink.report(
                         method.span,

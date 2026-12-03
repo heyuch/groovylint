@@ -4,13 +4,13 @@
 
 | Metric | Count |
 | --- | ---: |
-| Matching cases | 2617 |
-| Known differences | 199 |
+| Matching cases | 2618 |
+| Known differences | 198 |
 | Blocked by our parser | 55 |
 | Cases for rules we do not implement | 143 |
 | Goal-start remaining cases | 371 |
 
-The goal reduced the tracked differences from 371 to 199. All remaining cases
+The goal reduced the tracked differences from 371 to 198. All remaining cases
 are recorded in `fixtures/codenarc/known-differences.tsv`; the ledger is
 refreshed after every accepted batch.
 
@@ -19,7 +19,7 @@ refreshed after every accepted batch.
 | Kind | Count | Meaning |
 | --- | ---: | --- |
 | `missed` | 66 | CodeNarc reports; we do not |
-| `false-positive` | 48 | We report; CodeNarc allows |
+| `false-positive` | 47 | We report; CodeNarc allows |
 | `other-line` | 30 | Both report, line attribution differs |
 | `ours-parser` | 55 | Parser rejects the fixture syntax |
 
@@ -55,7 +55,7 @@ refreshed after every accepted batch.
 | 5. Parser / AST completeness | blocked mostly | 55 parse failures plus AST gaps around GString interpolation, annotation arguments, named arguments and parent context |
 | 6. Rule configuration | partial | `NoDef`, `IllegalClassMember`, naming patterns, JUnit, logger modifiers and public-method ignores improved; several configuration-driven rules remain |
 | 7. Javadoc / comments | partial | all empty/missing Javadoc tag cases and `ClassJavadoc` pass; comment-delimiter spacing remains |
-| 8. Metrics / external data | pending | `CrapMetric`, class/method size and dependency-sensitive metrics need a separate engine |
+| 8. Metrics / external data | partial | `ParameterCount` now ignores `@Override`; `CrapMetric`, class/method size and dependency-sensitive metrics still need a separate engine |
 
 ## Why the rest remains
 
@@ -109,6 +109,8 @@ declarations, static imports and unterminated-string fixtures.
 
 ### Metrics / external data
 
+- `ParameterCount` now skips overridden methods; `ClassSize` and `MethodSize`
+  fixtures are still parser-blocked.
 - `CrapMetric` needs cyclomatic complexity plus test coverage/dependency data.
 - `ClassSize`, `MethodSize`, `MethodCount`, `ParameterCount` variants need
   configured metric models rather than per-rule ad hoc counting.
