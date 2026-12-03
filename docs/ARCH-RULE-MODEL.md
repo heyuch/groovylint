@@ -783,9 +783,18 @@ mistake to avoid. The model needs an explicit **group instance** and **role**.
 ### 11.2 Group template
 
 A group is a repeated module tree. It is declared once, then instantiated from the
-project's real module tree.
+project's real module tree. A role does **not** invent a selector: it reuses a named
+module target. That is what keeps the structure and the class-level rules on the same
+module definition.
 
 ```toml
+[targets]
+api         = { type = "module", name = "*-api" }
+application = { type = "module", name = "*-application" }
+domain      = { type = "module", name = "*-domain" }
+infra       = { type = "module", name = "*-infra" }
+shared      = { type = "module", name = "*-shared-models" }
+
 [[structure.group]]
 id      = "biz"
 match   = { type = "module", path = "*" }       # top-level business roots
@@ -794,35 +803,35 @@ because = "02 §2 一个业务模块由 api/application/domain/infra/shared 组�
 
   [[structure.group.role]]
   id       = "api"
-  suffix   = "-api"
+  target   = "api"
   required = true
   max      = 1
   depends  = ["self.application", "self.shared", "peer.shared"]
 
   [[structure.group.role]]
   id       = "application"
-  suffix   = "-application"
+  target   = "application"
   required = true
   max      = 1
   depends  = ["self.domain", "self.infra", "self.shared", "peer.shared"]
 
   [[structure.group.role]]
   id       = "domain"
-  suffix   = "-domain"
+  target   = "domain"
   required = true
   max      = 1
   depends  = ["self.shared"]
 
   [[structure.group.role]]
   id       = "infra"
-  suffix   = "-infra"
+  target   = "infra"
   required = true
   max      = 1
   depends  = ["self.domain", "self.shared", "peer.shared"]
 
   [[structure.group.role]]
   id       = "shared"
-  suffix   = "-shared-models"
+  target   = "shared"
   required = true
   max      = 1
   depends  = []
@@ -834,8 +843,13 @@ because = "02 §2 一个业务模块由 api/application/domain/infra/shared 组�
 - `required` / `max` replace the old `children` / `counts` for modelled groups. A
   `required` role that is missing is a finding; it does not silently turn the group into
   a different shape.
-- `suffix` binds the role to the **leaf name** of a child module; the module id is the
-  group root path plus that child, e.g. `policy:policy-api`.
+- `target` names a module target declared in `[targets]`; a role cannot point at a
+  class or package target.
+- `id` is the role name used in `self` / `peer` / `require`; when omitted it defaults
+  to `target`, so `target = "api"` gives `self.api`.
+- The target is **scoped to the instance's children** during binding: `*-api` can match
+  `policy-api` and `claim-api` globally, but the `api` role of the `policy` instance only
+  binds `policy-api`.
 - `depends` is an **allow list of role references**, not arbitrary module patterns.
 
 ### 11.3 Role references
@@ -846,6 +860,16 @@ because = "02 §2 一个业务模块由 api/application/domain/infra/shared 组�
 | `peer.shared` | the `shared` role of every **other** instance | cross-business shared models |
 | `group:platform.shared` | the `shared` role of the named `platform` group | platform-wide shared library |
 | `all.models` | every instance of every group (open question) | not in the first release |
+
+The role target is reusable from class/package rules too:
+
+```toml
+[targets]
+domain-class = { type = "class", in = "domain" }
+```
+
+When a class rule says `in = "domain"`, it uses the same module target as the
+`domain` role. When it needs the role-instance view, it uses `in = "biz.domain"`.
 
 `self` and `peer` are **structure references**, not the old dependency prefixes. They are
 resolved against a known group instance; they are not selector relations over arbitrary
@@ -884,6 +908,16 @@ must    = { notDependOn = ["spring-web", "persistence"] }
 ### 11.5 Worked example
 
 ```toml
+[targets]
+api         = { type = "module", name = "*-api" }
+application = { type = "module", name = "*-application" }
+domain      = { type = "module", name = "*-domain" }
+infra       = { type = "module", name = "*-infra" }
+shared      = { type = "module", name = "*-shared-models" }
+
+domain-class = { type = "class", in = "domain" }
+api-class    = { type = "class", in = "api" }
+
 [[structure.group]]
 id      = "biz"
 match   = { type = "module", path = "*" }
@@ -892,35 +926,35 @@ because = "每个业务根都有五种同构角色"
 
   [[structure.group.role]]
   id       = "api"
-  suffix   = "-api"
+  target   = "api"
   required = true
   max      = 1
   depends  = ["self.application", "self.shared", "peer.shared"]
 
   [[structure.group.role]]
   id       = "application"
-  suffix   = "-application"
+  target   = "application"
   required = true
   max      = 1
   depends  = ["self.domain", "self.infra", "self.shared", "peer.shared"]
 
   [[structure.group.role]]
   id       = "domain"
-  suffix   = "-domain"
+  target   = "domain"
   required = true
   max      = 1
   depends  = ["self.shared"]
 
   [[structure.group.role]]
   id       = "infra"
-  suffix   = "-infra"
+  target   = "infra"
   required = true
   max      = 1
   depends  = ["self.domain", "self.shared", "peer.shared"]
 
   [[structure.group.role]]
   id       = "shared"
-  suffix   = "-shared-models"
+  target   = "shared"
   required = true
   max      = 1
   depends  = []
@@ -933,26 +967,27 @@ because = "平台模块只提供共享模型"
 
   [[structure.group.role]]
   id       = "shared"
-  suffix   = "-shared-models"
+  target   = "shared"
   required = true
   max      = 1
   depends  = []
 ```
 
-Then class targets can use role references:
+The `domain-class` / `api-class` targets declared above already use the same module
+targets. A rule that wants the role-instance view can use `biz.domain`:
 
 ```toml
 [targets]
-api-class = { type = "class", in = "biz.api" }
-domain-class = { type = "class", in = "biz.domain" }
+api-class-role = { type = "class", in = "biz.api" }
+domain-class-role = { type = "class", in = "biz.domain" }
 ```
 
 And cross-group platform access is stated once:
 
 ```toml
 [[structure.group.role]]
-id = "domain"
-suffix = "-domain"
+id      = "domain"
+target  = "domain"
 depends = ["self.shared", "group:platform.shared"]
 ```
 
@@ -986,10 +1021,12 @@ declarative, reviewable, and enforceable by the analyser without changing the JV
 
 ### 11.7 Engine work
 
-1. Parse `[[structure.group]]` and `[[structure.group.role]]`; reject duplicate role ids
-   and suffixes, `required` with `max = 0`, and unresolved references.
-2. Bind instances from the module tree: root match → leaf name → role modules by exact
-   suffix; drop candidates whose `require.roles` are incomplete.
+1. Parse `[[structure.group]]` and `[[structure.group.role]]`; each role must name a
+   module target, role ids must be unique, `required` with `max = 0` is rejected, and
+   target/role references must resolve.
+2. Bind instances from the module tree: root match → leaf name → for each role, select
+   the child modules that match the role's target; drop candidates whose `require.roles`
+   are incomplete.
 3. Resolve `self`, `peer`, and `group:` references to concrete module ids.
 4. Check the declared role graph is acyclic at validation time.
 5. Judge every dependency edge by the source role's `depends` allow list.
@@ -1017,8 +1054,9 @@ comparisons.
 5. **`all.` scope.** "Every instance of every group including mine" is useful for a
    shared concept, but it can hide a missing group declaration. Leave it out of the first
    structure release.
-6. **Role references vs target names.** `biz.domain` should resolve to the role, not a
-   separate target table entry. A collision must be rejected by `arch validate`.
+6. **Role references vs target names.** A role id defaults to its target name, and
+   `biz.domain` resolves to the role. If a target and a role intentionally have different
+   names, `id` is the alias; `arch validate` must reject ambiguous ids.
 7. **External/module sources.** Structure rules judge project modules only. Maven/Gradle
    external libraries remain package/class rules. Whether declared build dependencies
    should also be a separate check remains open.
