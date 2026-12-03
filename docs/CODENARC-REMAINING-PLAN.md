@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2611 matching CodeNarc
- 205 known differences
+2612 matching CodeNarc
+ 204 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -333,6 +333,9 @@ Phase 2, semantic/type:
   reversed; fixing the order makes `ignoreMethodNames` work and completes the
   remaining two cases. A `UnnecessaryFinalOnPrivateMethod` line-prefix attempt
   was reverted because the parser turns `private final method()` into a call.
+- `DuplicateNumberLiteral.ignoreNumbers` now also matches the negative form of
+  a parsed positive literal. One case passes; `002` remains malformed (its
+  expected line is the literal value `123`).
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -344,7 +347,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2611 matching
- 205 known differences
+2612 matching
+ 204 known differences
   55 parser-blocked
 ```

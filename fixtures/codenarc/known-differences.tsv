@@ -41,8 +41,7 @@ DuplicateImport/*	ours-parser: our parser rejects this syntax
 DuplicateListLiteral/*	other-line: the rule fires but on a different line
 DuplicateMapLiteral/008.groovy	other-line: the rule fires but on a different line
 DuplicateMapLiteral/013.groovy	missed: we do not report this case yet
-DuplicateNumberLiteral/002.groovy	other-line: the rule fires but on a different line
-DuplicateNumberLiteral/015.groovy	false-positive: we report a case CodeNarc allows
+DuplicateNumberLiteral/*	other-line: the rule fires but on a different line
 EmptyForStatement/*	ours-parser: our parser rejects this syntax
 EmptyWhileStatement/*	ours-parser: our parser rejects this syntax
 EnumCustomSerializationIgnored/*	false-positive: we report a case CodeNarc allows

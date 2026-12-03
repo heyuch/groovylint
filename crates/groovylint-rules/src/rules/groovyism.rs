@@ -830,7 +830,11 @@ impl AstRule for DuplicateNumberLiteralRule {
             return;
         };
         let value = value.trim_end_matches(['d', 'D', 'f', 'F', 'g', 'G', 'l', 'L']);
-        if self.ignored.iter().any(|ignored| ignored == value) {
+        if self
+            .ignored
+            .iter()
+            .any(|ignored| ignored == value || ignored == &format!("-{value}"))
+        {
             return;
         }
         if let Some(minimum) = self.minimum
