@@ -254,7 +254,9 @@ baseline, slices, and the FactPlan optimization remain pending. The rule model (
 targets, module visibility, quantifiers) is in
 [`docs/ARCH-RULE-MODEL.md`](docs/ARCH-RULE-MODEL.md); rule families, source-vs-bytecode
 and phasing are in [`docs/ARCHITECTURE-RULES.md`](docs/ARCHITECTURE-RULES.md). Both are
-derived from a real project's ArchUnit catalog.
+derived from a real project's ArchUnit catalog. Baseline and debt-ratchet design:
+[`docs/BASELINE.md`](docs/BASELINE.md). Unified one-command analysis design:
+[`docs/UNIFIED-ANALYSIS.md`](docs/UNIFIED-ANALYSIS.md).
 
 Deliver the dependency graph and architecture rules.
 

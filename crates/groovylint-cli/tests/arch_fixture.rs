@@ -23,7 +23,7 @@ fn real_groovy_monorepo_reports_only_cross_business_domain_dependency() {
     assert_eq!(output.status.code(), Some(1));
     let json: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("valid JSON output");
-    assert_eq!(json["summary"]["total"], 2);
+    assert_eq!(json["summary"]["total"], 10);
     let diagnostics: Vec<_> = json["files"]
         .as_array()
         .expect("files")
@@ -34,8 +34,25 @@ fn real_groovy_monorepo_reports_only_cross_business_domain_dependency() {
         .iter()
         .map(|diagnostic| diagnostic["rule"].as_str().expect("rule"))
         .collect();
-    assert!(rules.contains(&"structure:biz"));
-    assert!(rules.contains(&"api-security"));
+    for expected in [
+        "module-acyclic",
+        "api-scope",
+        "api-security",
+        "service-impl-placement",
+        "repository-query-return",
+        "application-no-bean-lookup",
+        "client-no-spring",
+    ] {
+        assert!(rules.contains(&expected), "missing {expected}: {rules:?}");
+    }
+    assert_eq!(
+        rules
+            .iter()
+            .filter(|rule| **rule == "structure:biz")
+            .count(),
+        3
+    );
+    assert!(!rules.contains(&"module-composition"), "{rules:?}");
     let structure = diagnostics
         .iter()
         .find(|diagnostic| diagnostic["rule"] == "structure:biz")

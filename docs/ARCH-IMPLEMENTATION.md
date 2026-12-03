@@ -446,10 +446,10 @@ There is also a real, dependency-free Gradle/Groovy monorepo fixture at
 [`fixtures/arch-monorepo`](../fixtures/arch-monorepo/README.md). It contains
 `policy`, `claim` and `refund` business groups, a platform group, all five
 roles per business group, and a generic API-security class rule. The test is
-`crates/groovylint-cli/tests/arch_fixture.rs`; it asserts exactly two findings:
-
-1. `policy-api` reaching `claim-domain` through a field type;
-2. `claim-api` missing `@ApiSecurity`.
+`crates/groovylint-cli/tests/arch_fixture.rs`; it asserts ten findings across the
+rule families: structure dependencies, `annotatedWith`, service-impl placement,
+repository raw return type, application/client Spring dependencies, module
+composition (valid), and module acyclicity.
 
 `refund` is intentionally present to prove that a new business root needs no
 configuration. `domain -> platform.shared` is allowed through

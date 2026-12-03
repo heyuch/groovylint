@@ -6,6 +6,18 @@ application = { type = "module", name = "*-application" }
 domain      = { type = "module", name = "*-domain" }
 infra       = { type = "module", name = "*-infra" }
 shared      = { type = "module", name = "*-shared-models" }
+client      = { type = "module", name = "*-client" }
+
+spring-context = { type = "package", name = "org.springframework.context.**" }
+
+api-class         = { type = "class", in = "api" }
+client-class      = { type = "class", in = "client" }
+application-class = { type = "class", in = "application" }
+repository        = { type = "class", name = "*Repository" }
+repository-query  = { type = "method", in = "repository", name = "find*" }
+
+service-impl-package = { type = "package", name = "**.service.impl" }
+not-service-impl = { type = "class", name = "*ServiceImpl", not = { type = "class", in = "service-impl-package" } }
 
 [[structure.group]]
 id      = "biz"
@@ -49,6 +61,14 @@ because = "a business root has api/application/domain/infra/shared children"
   max      = 1
   depends  = []
 
+  [[structure.group.role]]
+  id       = "client"
+  target   = "client"
+  required = true
+  max      = 1
+  because  = "clients are thin callers; Spring belongs in adapters"
+  depends  = ["peer.shared"]
+
 [[structure.group]]
 id      = "platform"
 match   = { type = "module", path = "platform" }
@@ -63,10 +83,6 @@ because = "platform supplies shared models to every business group"
   because  = "platform shared models are the only cross-group platform API"
   depends  = []
 
-[targets.api-class]
-type = "class"
-in   = "api"
-
 [[rule]]
 id = "api-security"
 target = "api-class"
@@ -74,3 +90,60 @@ because = "every API entry point declares its security scope"
 
 [rule.must]
 annotatedWith = ["com.acme.ApiSecurity"]
+
+[[rule]]
+id = "api-scope"
+target = "api-class"
+because = "every API entry point declares its scope"
+
+[rule.must]
+annotatedWith = ["com.acme.ApiScope"]
+
+[[rule]]
+id = "application-no-bean-lookup"
+target = "application-class"
+because = "application orchestrates use cases, not bean lookup"
+
+[rule.must]
+notDependOn = ["spring-context"]
+
+[[rule]]
+id = "repository-query-return"
+target = "repository-query"
+because = "repository query methods return domain collections, not raw List"
+
+[rule.must]
+notRawReturnType = ["java.util.List"]
+
+[[rule]]
+id = "service-impl-placement"
+target = "not-service-impl"
+because = "service implementations live under service.impl"
+
+[rule.must]
+exist = false
+
+[[rule]]
+id = "module-composition"
+target = { type = "module", path = "*" }
+because = "business and platform roots have only the declared child roles"
+
+[rule.must]
+children = ["api", "application", "client", "domain", "infra", "shared"]
+counts = { "shared" = ">=1" }
+
+[[rule]]
+id = "module-acyclic"
+target = { type = "module", path = "**" }
+because = "the module graph must stay acyclic"
+
+[rule.must]
+acyclic = true
+
+[[rule]]
+id = "client-no-spring"
+target = "client-class"
+because = "client contracts must not depend on Spring"
+
+[rule.must]
+notDependOn = ["spring-context"]

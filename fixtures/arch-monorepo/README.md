@@ -7,12 +7,17 @@ A dependency-free Gradle multi-module Groovy project used to exercise
 cargo run -p groovylint -- arch --config architecture.toml .
 ```
 
-Expected findings:
+Expected findings (10):
 
-1. `policy/policy-api` may use its own application/shared modules, `claim`'s shared
-   models and the platform shared models, but its field of type
-   `com.acme.claim.domain.Claim` is a cross-business domain dependency and is reported.
-2. `claim/claim-api` is missing `@ApiSecurity` and is reported by the generic class rule.
+- structure: `policy-api -> claim-domain` and `policy-domain -> claim-domain`;
+- structure: `policy-infra -> policy-application` (also creates a module cycle);
+- `api-security` and `api-scope` on `claim-api`;
+- `service-impl-placement` for `ClaimServiceImpl` outside `service.impl`;
+- `repository-query-return` for `findAll(): List`;
+- `application-no-bean-lookup` for `PolicyApplication.context`;
+- `client-no-spring` for `PolicyClient.context`;
+- `module-acyclic` for the policy application/infra cycle.
 
 The `refund` root is auto-discovered and needs no configuration change. The
 `platform` group supplies `platform-shared-models` through `group:platform.shared`.
+`module-composition` is deliberately valid for every modelled root.
