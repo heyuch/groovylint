@@ -4,7 +4,9 @@
 //! class name and we decide by file name.
 
 use groovylint_core::Severity;
-use groovylint_syntax::ast::{ClassKind, Expr, ExprKind, Item, Literal, MethodDecl, Script, Stmt};
+use groovylint_syntax::ast::{
+    BinaryOp, ClassKind, Expr, ExprKind, Item, Literal, MethodDecl, Script, Stmt,
+};
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
 use crate::rule::{
@@ -1261,10 +1263,10 @@ impl AstRule for UseAssertSameInsteadOfAssertTrueRule {
             return;
         };
         let last = args.last().expect("arity checked");
-        let Some((_, name, _)) = call_parts(unparen(last)) else {
+        let Some((_, name, is_args)) = call_parts(unparen(last)) else {
             return;
         };
-        if name != "is" {
+        if name != "is" || is_args.len() != 1 {
             return;
         }
         sink.report(
@@ -1299,7 +1301,21 @@ impl AstRule for UseAssertEqualsInsteadOfAssertTrueRule {
         let Some((receiver, name, args)) = call_parts(expr) else {
             return;
         };
-        if name != "assertTrue" || args.len() != 2 || !is_assert_receiver(receiver) {
+        if !matches!(name, "assertTrue" | "assertFalse") || !is_assert_receiver(receiver) {
+            return;
+        }
+        let Some(argument) = args.last() else {
+            return;
+        };
+        let ExprKind::Binary { op, .. } = &unparen(argument).kind else {
+            return;
+        };
+        let expected = if name == "assertTrue" {
+            BinaryOp::Eq
+        } else {
+            BinaryOp::NotEq
+        };
+        if *op != expected {
             return;
         }
         let text = expr_text(expr, context.source.text());

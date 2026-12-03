@@ -240,10 +240,6 @@ UnnecessaryToString/002.groovy	other-line: the rule fires but on a different lin
 UnnecessaryToString/003.groovy	missed: we do not report this case yet
 UnsafeArrayDeclaration/*	missed: we do not report this case yet
 UnsafeImplementationAsMap/*	false-positive: we report a case CodeNarc allows
-UseAssertEqualsInsteadOfAssertTrue/000.groovy	false-positive: we report a case CodeNarc allows
-UseAssertEqualsInsteadOfAssertTrue/001.groovy	other-line: the rule fires but on a different line
-UseAssertEqualsInsteadOfAssertTrue/002.groovy	missed: we do not report this case yet
-UseAssertSameInsteadOfAssertTrue/*	false-positive: we report a case CodeNarc allows
 UseAssertTrueInsteadOfAssertEquals/*	missed: we do not report this case yet
 UseCollectNested/*	missed: we do not report this case yet
 VariableName/*	ours-parser: our parser rejects this syntax
