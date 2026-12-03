@@ -3,7 +3,9 @@
 use std::collections::BTreeSet;
 
 use groovylint_core::Severity;
-use groovylint_syntax::ast::{ClassDecl, ClassKind, ExprKind, Item, MethodDecl, Script, Stmt};
+use groovylint_syntax::ast::{
+    ClassDecl, ClassKind, Expr, ExprKind, Item, MethodDecl, Script, Stmt,
+};
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
 use crate::rule::{
@@ -92,7 +94,7 @@ impl AstVisitor for NameCollector<'_> {
 impl NameCollector<'_> {
     /// Whether an expression is `this`, a bare name bound to a class, or a
     /// declared class reference.
-    fn reaches_this(&self, expr: &groovylint_syntax::ast::Expr) -> bool {
+    fn reaches_this(&self, expr: &Expr) -> bool {
         match &expr.kind {
             ExprKind::This => true,
             ExprKind::Variable(name) => name == "this" || self.class_names.contains(name.as_str()),
@@ -481,8 +483,16 @@ impl FileRule for UnusedObjectRule {
         if self.skip_test_files && is_test_file(context.source.path().to_string_lossy().as_ref()) {
             return;
         }
-        for item in &context.script.items {
-            self.check_item(item, sink);
+        for (index, item) in context.script.items.iter().enumerate() {
+            if let Item::Statement(statement) = item {
+                self.check_single_statement(
+                    statement,
+                    index + 1 == context.script.items.len(),
+                    sink,
+                );
+            } else {
+                self.check_item(item, sink);
+            }
         }
         // `CodeNarc` sees a single-expression lambda body as a bare expression
         // statement (not a block), so `() -> new X()` is reported as unused.
@@ -595,6 +605,11 @@ impl UnusedObjectRule {
                     sink.report(expr.span, "The instantiated object is not used");
                 }
             }
+            Stmt::VarDecl(declaration) => {
+                if let Some(init) = &declaration.init {
+                    self.check_expression(init, sink);
+                }
+            }
             Stmt::Block(block) => {
                 self.check_statements(&block.statements, sink);
             }
@@ -633,6 +648,46 @@ impl UnusedObjectRule {
                     for statement in &case.body {
                         self.check_single_statement(statement, false, sink);
                     }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn check_expression(&mut self, expr: &Expr, sink: &mut DiagnosticSink<'_>) {
+        match &expr.kind {
+            ExprKind::Closure { body, .. } => self.check_statements(&body.statements, sink),
+            ExprKind::Assign { value, .. } => self.check_expression(value, sink),
+            ExprKind::Paren(inner) | ExprKind::Cast { expr: inner, .. } => {
+                self.check_expression(inner, sink);
+            }
+            ExprKind::Ternary {
+                condition,
+                then_expr,
+                else_expr,
+                ..
+            } => {
+                self.check_expression(condition, sink);
+                self.check_expression(then_expr, sink);
+                self.check_expression(else_expr, sink);
+            }
+            ExprKind::Call { receiver, args, .. } => {
+                if let Some(receiver) = receiver {
+                    self.check_expression(receiver, sink);
+                }
+                for arg in args {
+                    self.check_expression(arg, sink);
+                }
+            }
+            ExprKind::List(items) => {
+                for item in items {
+                    self.check_expression(item, sink);
+                }
+            }
+            ExprKind::Map(entries) => {
+                for (key, value) in entries {
+                    self.check_expression(key, sink);
+                    self.check_expression(value, sink);
                 }
             }
             _ => {}
