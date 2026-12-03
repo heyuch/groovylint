@@ -1249,23 +1249,33 @@ impl AstRule for UnnecessaryNullCheckBeforeInstanceOfRule {
         else {
             return;
         };
-        let ExprKind::Binary {
+        let (checked, instance) = if let ExprKind::Binary {
             op: BinaryOp::NotEq,
             left: checked,
             right: null,
         } = &unparen(left).kind
-        else {
-            return;
-        };
-        if !is_null(null) {
-            return;
-        }
-        let ExprKind::Binary {
+            && is_null(null)
+            && let ExprKind::Binary {
+                op: BinaryOp::InstanceOf,
+                left: instance,
+                ..
+            } = &unparen(right).kind
+        {
+            (checked.as_ref(), instance.as_ref())
+        } else if let ExprKind::Binary {
             op: BinaryOp::InstanceOf,
             left: instance,
             ..
-        } = &unparen(right).kind
-        else {
+        } = &unparen(left).kind
+            && let ExprKind::Binary {
+                op: BinaryOp::NotEq,
+                left: checked,
+                right: null,
+            } = &unparen(right).kind
+            && is_null(null)
+        {
+            (checked.as_ref(), instance.as_ref())
+        } else {
             return;
         };
         if variable_name(checked) != variable_name(instance) {
@@ -1307,7 +1317,7 @@ impl AstRule for UnnecessaryParenthesesForMethodCallWithClosureRule {
             return;
         };
         let trimmed = text.trim_end();
-        if !trimmed.starts_with(&format!("{name}(")) || !trimmed.ends_with(')') {
+        if !trimmed.contains(&format!("{name}()")) {
             return;
         }
         sink.report(
