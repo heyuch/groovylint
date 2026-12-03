@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2513 matching CodeNarc
- 303 known differences
+2516 matching CodeNarc
+ 300 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -242,6 +242,8 @@ Phase 2, semantic/type:
   parser-blocked.
 - `SpaceBeforeOpeningBrace` now handles collection-held closures and the
   `checkClosureMapEntryValue` property; two non-parser cases pass.
+- `ConfusingMethodName` now uses per-class, per-anonymous-body and script-level
+  scopes; closure duplicate names are reported. All 3 cases pass.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -253,7 +255,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2513 matching
- 303 known differences
+2516 matching
+ 300 known differences
   55 parser-blocked
 ```

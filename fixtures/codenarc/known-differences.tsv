@@ -41,9 +41,6 @@ ComparisonOfTwoConstants/003.groovy	other-line: the rule fires but on a differen
 ComparisonOfTwoConstants/004.groovy	other-line: the rule fires but on a different line
 ComparisonOfTwoConstants/005.groovy	missed: we do not report this case yet
 ComparisonWithSelf/*	other-line: the rule fires but on a different line
-ConfusingMethodName/001.groovy	missed: we do not report this case yet
-ConfusingMethodName/005.groovy	other-line: the rule fires but on a different line
-ConfusingMethodName/006.groovy	missed: we do not report this case yet
 ConfusingMultipleReturns/*	other-line: the rule fires but on a different line
 ConsecutiveLiteralAppends/*	false-positive: we report a case CodeNarc allows
 CrapMetric/*	missed: we do not report this case yet

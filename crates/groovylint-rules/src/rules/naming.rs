@@ -597,48 +597,70 @@ pub struct ConfusingMethodNameRule;
 
 impl Rule for ConfusingMethodNameRule {}
 
-impl AstRule for ConfusingMethodNameRule {
-    fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Class)
-    }
-
-    fn enter(
-        &mut self,
-        node: NodeRef<'_>,
-        _context: &FileContext<'_>,
-        sink: &mut DiagnosticSink<'_>,
-    ) {
-        let NodeRef::Class(class) = node else {
-            return;
-        };
-        check_confusing_names(class, sink);
+#[allow(clippy::items_after_statements)]
+impl FileRule for ConfusingMethodNameRule {
+    fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
+        check_confusing_names(&context.script.items, None, sink);
+        struct Visitor<'a, 'b> {
+            sink: &'a mut DiagnosticSink<'b>,
+        }
+        impl crate::traverse::AstVisitor for Visitor<'_, '_> {
+            fn enter(&mut self, node: NodeRef<'_>) {
+                match node {
+                    NodeRef::Class(class) => {
+                        check_confusing_names(&class.members, Some(&class.name), self.sink);
+                    }
+                    NodeRef::Expr(expr) => {
+                        if let ExprKind::New {
+                            body: Some(items), ..
+                        } = &expr.kind
+                        {
+                            check_confusing_names(items, None, self.sink);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            fn exit(&mut self, _node: NodeRef<'_>) {}
+        }
+        crate::traverse::walk_script(context.script, &mut Visitor { sink });
     }
 }
 
-fn check_confusing_names(class: &ClassDecl, sink: &mut DiagnosticSink<'_>) {
+fn check_confusing_names(
+    members: &[Item],
+    class_name: Option<&str>,
+    sink: &mut DiagnosticSink<'_>,
+) {
     let mut closures: BTreeSet<String> = BTreeSet::new();
     let mut fields: BTreeMap<String, String> = BTreeMap::new();
-    for member in &class.members {
+    for member in members {
         let Item::Field(field) = member else {
             continue;
         };
         let lower = field.name.to_ascii_lowercase();
-        fields.insert(lower.clone(), field.name.clone());
         let is_closure = matches!(
             field.init.as_ref().map(|init| &init.kind),
             Some(ExprKind::Closure { .. })
         );
         if is_closure {
-            closures.insert(lower);
+            if !closures.insert(lower) {
+                sink.report(
+                    field.span,
+                    format!("Found very confusing closure name: {}", field.name),
+                );
+            }
+        } else {
+            fields.insert(lower, field.name.clone());
         }
     }
 
     let mut seen: BTreeSet<String> = BTreeSet::new();
-    for member in &class.members {
+    for member in members {
         let Item::Method(method) = member else {
             continue;
         };
-        if method.name == class.name {
+        if class_name == Some(method.name.as_str()) {
             continue;
         }
         let lower = method.name.to_ascii_lowercase();
@@ -1094,7 +1116,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Warning,
                 "Checks for method names that differ only by capitalization.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(ConfusingMethodNameRule)),
+            || RuleInstanceImpl::File(Box::new(ConfusingMethodNameRule)),
         ),
     ]
 }
