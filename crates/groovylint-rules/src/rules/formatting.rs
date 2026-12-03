@@ -503,7 +503,7 @@ impl FileRule for ConsecutiveBlankLinesRule {
     }
 }
 
-/// Requires a blank line before the package declaration.
+/// Flags blank lines before the package declaration.
 pub struct BlankLineBeforePackageRule;
 
 impl Rule for BlankLineBeforePackageRule {}
@@ -525,17 +525,37 @@ impl AstRule for BlankLineBeforePackageRule {
         let Some(package) = &script.package else {
             return;
         };
-        let line = line_of(context, package.span.start);
-        if line <= 1 {
+        let package_line = line_of(context, package.span.start);
+        if package_line <= 1 {
             return;
         }
-        if !is_blank(context, line - 1) {
-            report_line(
-                context,
-                sink,
-                line,
-                "The package declaration is not preceded by a blank line",
-            );
+        let mut in_block_comment = false;
+        for line in 1..package_line {
+            let text = trimmed(context, line);
+            if in_block_comment {
+                if text.contains("*/") {
+                    in_block_comment = false;
+                }
+                continue;
+            }
+            if text.starts_with("/*") {
+                if !text.contains("*/") {
+                    in_block_comment = true;
+                }
+                continue;
+            }
+            if text.starts_with("//") {
+                continue;
+            }
+            if text.is_empty() {
+                report_line(
+                    context,
+                    sink,
+                    1,
+                    "Blank line precedes the package declaration",
+                );
+                return;
+            }
         }
     }
 }

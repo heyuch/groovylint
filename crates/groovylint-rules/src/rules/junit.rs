@@ -603,7 +603,13 @@ impl AstRule for JUnitSetUpCallsSuperRule {
         let NodeRef::Method(method) = node else {
             return;
         };
-        if method.name != "setUp" || !method.params.is_empty() {
+        if method.name != "setUp"
+            || !method.params.is_empty()
+            || has_annotation(&method.annotations, "Before")
+            || has_annotation(&method.annotations, "BeforeAll")
+            || has_annotation(&method.annotations, "BeforeClass")
+            || has_annotation(&method.annotations, "BeforeEach")
+        {
             return;
         }
         if calls_super(method, "setUp") {
@@ -635,7 +641,13 @@ impl AstRule for JUnitTearDownCallsSuperRule {
         let NodeRef::Method(method) = node else {
             return;
         };
-        if method.name != "tearDown" || !method.params.is_empty() {
+        if method.name != "tearDown"
+            || !method.params.is_empty()
+            || has_annotation(&method.annotations, "After")
+            || has_annotation(&method.annotations, "AfterAll")
+            || has_annotation(&method.annotations, "AfterClass")
+            || has_annotation(&method.annotations, "AfterEach")
+        {
             return;
         }
         if calls_super(method, "tearDown") {
@@ -785,7 +797,13 @@ impl AstRule for JUnitUnnecessarySetUpRule {
         let NodeRef::Method(method) = node else {
             return;
         };
-        if method.name != "setUp" || !method.params.is_empty() {
+        if method.name != "setUp"
+            || !method.params.is_empty()
+            || has_annotation(&method.annotations, "Before")
+            || has_annotation(&method.annotations, "BeforeAll")
+            || has_annotation(&method.annotations, "BeforeClass")
+            || has_annotation(&method.annotations, "BeforeEach")
+        {
             return;
         }
         let statements = method_statements(method);
@@ -824,7 +842,13 @@ impl AstRule for JUnitUnnecessaryTearDownRule {
         let NodeRef::Method(method) = node else {
             return;
         };
-        if method.name != "tearDown" || !method.params.is_empty() {
+        if method.name != "tearDown"
+            || !method.params.is_empty()
+            || has_annotation(&method.annotations, "After")
+            || has_annotation(&method.annotations, "AfterAll")
+            || has_annotation(&method.annotations, "AfterClass")
+            || has_annotation(&method.annotations, "AfterEach")
+        {
             return;
         }
         if method_statements(method).len() != 1 {

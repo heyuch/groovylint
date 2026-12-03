@@ -1679,40 +1679,58 @@ impl AstRule for UnnecessaryCallForLastElementRule {
         let NodeRef::Expr(expr) = node else {
             return;
         };
-        let ExprKind::Index { target, index, .. } = &expr.kind else {
+        let text = context.source.text();
+        let target = match &expr.kind {
+            ExprKind::Index { target, index, .. } => {
+                is_last_index(index, target, text).then_some(target)
+            }
+            ExprKind::Call {
+                receiver: Some(receiver),
+                name,
+                args,
+                ..
+            } if matches!(name.as_str(), "get" | "getAt") && args.len() == 1 => {
+                is_last_index(&args[0], receiver, text).then_some(receiver)
+            }
+            _ => None,
+        };
+        let Some(target) = target else {
             return;
         };
-        let ExprKind::Binary {
-            op: BinaryOp::Sub,
-            left,
-            right,
-        } = &unparen(index).kind
-        else {
-            return;
-        };
-        if number_literal(right) != Some("1") {
-            return;
-        }
-        let ExprKind::Call {
+        sink.report(
+            expr.span,
+            format!(
+                "The last element can be accessed with {}.last() or {}[-1]",
+                expr_text(target, text),
+                expr_text(target, text)
+            ),
+        );
+    }
+}
+
+fn is_last_index(index: &Expr, target: &Expr, text: &str) -> bool {
+    let ExprKind::Binary {
+        op: BinaryOp::Sub,
+        left,
+        right,
+    } = &unparen(index).kind
+    else {
+        return false;
+    };
+    if number_literal(right) != Some("1") {
+        return false;
+    }
+    let left = unparen(left);
+    let same_receiver = |receiver: &Expr| expr_text(receiver, text) == expr_text(target, text);
+    match &left.kind {
+        ExprKind::Call {
             receiver: Some(receiver),
             name,
             args,
             ..
-        } = &unparen(left).kind
-        else {
-            return;
-        };
-        if name != "size" || !args.is_empty() {
-            return;
-        }
-        let text = context.source.text();
-        if expr_text(receiver, text) != expr_text(target, text) {
-            return;
-        }
-        sink.report(
-            expr.span,
-            "The last element can be accessed with last() or a negative index",
-        );
+        } => name == "size" && args.is_empty() && same_receiver(receiver),
+        ExprKind::Property { receiver, name, .. } => name == "length" && same_receiver(receiver),
+        _ => false,
     }
 }
 

@@ -1749,7 +1749,7 @@ impl Rule for BooleanMethodReturnsNullRule {}
 
 impl AstRule for BooleanMethodReturnsNullRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Method)
+        NodeMask::of(NodeKind::Method).union(NodeMask::of(NodeKind::Expr))
     }
 
     fn enter(
@@ -1758,26 +1758,109 @@ impl AstRule for BooleanMethodReturnsNullRule {
         _context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
-        let NodeRef::Method(method) = node else {
-            return;
+        let block = match node {
+            NodeRef::Method(method) => {
+                let explicit = method
+                    .return_type
+                    .as_deref()
+                    .is_some_and(|name| matches!(simple_name(name), "Boolean" | "boolean"));
+                let Some(body) = &method.body else {
+                    return;
+                };
+                if !explicit && !code_returns_boolean(body) {
+                    return;
+                }
+                body
+            }
+            NodeRef::Expr(expr) => {
+                let ExprKind::Closure { body, .. } = &expr.kind else {
+                    return;
+                };
+                if !code_returns_boolean(body) {
+                    return;
+                }
+                body
+            }
+            _ => return,
         };
-        let is_boolean = method
-            .return_type
-            .as_deref()
-            .is_some_and(|name| matches!(simple_name(name), "Boolean" | "boolean"));
-        if !is_boolean {
-            return;
-        }
-        let Some(body) = &method.body else {
-            return;
-        };
-        for span in null_returns(body) {
+        for span in null_returns(block) {
             sink.report(
                 span,
                 "Returning null from a method that might return a Boolean",
             );
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReturnKind {
+    Boolean,
+    Null,
+    Other,
+}
+
+fn code_returns_boolean(block: &Block) -> bool {
+    let mut finder = ReturnFinder {
+        closure_depth: 0,
+        returns: Vec::new(),
+    };
+    crate::traverse::walk_block(block, &mut finder);
+    let mut saw_boolean = false;
+    for value in &finder.returns {
+        match classify_return(value) {
+            ReturnKind::Boolean => saw_boolean = true,
+            ReturnKind::Null => {}
+            ReturnKind::Other => return false,
+        }
+    }
+    saw_boolean
+}
+
+fn classify_return(expr: &Expr) -> ReturnKind {
+    match &unparen(expr).kind {
+        ExprKind::Literal(Literal::Null) => ReturnKind::Null,
+        ExprKind::Literal(Literal::Boolean(_))
+        | ExprKind::Unary {
+            op: UnaryOp::Not, ..
+        } => ReturnKind::Boolean,
+        ExprKind::Property { receiver, name, .. }
+            if matches!(&unparen(receiver).kind, ExprKind::Variable(value) if value == "Boolean")
+                && matches!(name.as_str(), "TRUE" | "FALSE") =>
+        {
+            ReturnKind::Boolean
+        }
+        ExprKind::Binary { op, .. } if is_boolean_operation(*op) => ReturnKind::Boolean,
+        ExprKind::Cast { type_name, .. } if simple_name(type_name) == "Boolean" => {
+            ReturnKind::Boolean
+        }
+        ExprKind::Ternary {
+            then_expr,
+            else_expr,
+            ..
+        } => match (classify_return(then_expr), classify_return(else_expr)) {
+            (ReturnKind::Other, _) | (_, ReturnKind::Other) => ReturnKind::Other,
+            (ReturnKind::Boolean, _) | (_, ReturnKind::Boolean) => ReturnKind::Boolean,
+            _ => ReturnKind::Null,
+        },
+        _ => ReturnKind::Other,
+    }
+}
+
+fn is_boolean_operation(op: groovylint_syntax::ast::BinaryOp) -> bool {
+    matches!(
+        op,
+        groovylint_syntax::ast::BinaryOp::Eq
+            | groovylint_syntax::ast::BinaryOp::NotEq
+            | groovylint_syntax::ast::BinaryOp::Lt
+            | groovylint_syntax::ast::BinaryOp::Le
+            | groovylint_syntax::ast::BinaryOp::Gt
+            | groovylint_syntax::ast::BinaryOp::Ge
+            | groovylint_syntax::ast::BinaryOp::And
+            | groovylint_syntax::ast::BinaryOp::Or
+            | groovylint_syntax::ast::BinaryOp::RegexFind
+            | groovylint_syntax::ast::BinaryOp::RegexMatch
+            | groovylint_syntax::ast::BinaryOp::InstanceOf
+    )
 }
 
 /// Flags instanceof checks.

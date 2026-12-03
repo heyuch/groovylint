@@ -542,74 +542,111 @@ fn init_is_boxed(expr: &Expr) -> bool {
 }
 
 /// Flags `synchronized` on a `ReentrantLock` field.
-pub struct SynchronizedOnReentrantLockRule;
+#[derive(Default)]
+pub struct SynchronizedOnReentrantLockRule {
+    classes: Vec<BTreeMap<String, bool>>,
+}
 
 impl Rule for SynchronizedOnReentrantLockRule {}
 
 impl AstRule for SynchronizedOnReentrantLockRule {
     fn interests(&self) -> NodeMask {
         NodeMask::of(NodeKind::Class)
+            .union(NodeMask::of(NodeKind::Synchronized))
+            .union(NodeMask::of(NodeKind::Expr))
+    }
+
+    fn exit(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        _sink: &mut DiagnosticSink<'_>,
+    ) {
+        if matches!(node, NodeRef::Class(_)) {
+            self.classes.pop();
+        } else if let NodeRef::Expr(expr) = node
+            && matches!(&expr.kind, ExprKind::New { body: Some(_), .. })
+        {
+            self.classes.pop();
+        }
     }
 
     fn enter(
         &mut self,
         node: NodeRef<'_>,
-        context: &FileContext<'_>,
+        _context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
-        let NodeRef::Class(class) = node else {
-            return;
-        };
-        let lock_fields: Vec<&str> = class
-            .members
-            .iter()
-            .filter_map(|member| match member {
-                Item::Field(field)
-                    if field
-                        .type_name
-                        .as_deref()
-                        .is_some_and(|name| simple_name(name) == "ReentrantLock") =>
-                {
-                    Some(field.name.as_str())
-                }
-                _ => None,
-            })
-            .collect();
-        if lock_fields.is_empty() {
+        if let NodeRef::Class(class) = node {
+            let fields = class
+                .members
+                .iter()
+                .filter_map(|member| match member {
+                    Item::Field(field) => {
+                        Some((field.name.clone(), field_is_reentrant_lock(field)))
+                    }
+                    _ => None,
+                })
+                .collect();
+            self.classes.push(fields);
             return;
         }
-        let mut finder = SyncTargetFinder {
-            targets: lock_fields.iter().map(ToString::to_string).collect(),
-            spans: Vec::new(),
+        if let NodeRef::Expr(expr) = node
+            && let ExprKind::New {
+                body: Some(items), ..
+            } = &expr.kind
+        {
+            let fields = items
+                .iter()
+                .filter_map(|member| match member {
+                    Item::Field(field) => {
+                        Some((field.name.clone(), field_is_reentrant_lock(field)))
+                    }
+                    _ => None,
+                })
+                .collect();
+            self.classes.push(fields);
+            return;
+        }
+        let NodeRef::Stmt(Stmt::Synchronized(sync)) = node else {
+            return;
         };
-        crate::traverse::walk_script(context.script, &mut finder);
-        for span in finder.spans {
+        let ExprKind::Variable(name) = &unparen(&sync.expression).kind else {
+            return;
+        };
+        if self
+            .classes
+            .iter()
+            .rev()
+            .find_map(|fields| fields.get(name))
+            .copied()
+            == Some(true)
+        {
             sink.report(
-                span,
+                sync.span,
                 "Synchronizing on a ReentrantLock field is almost never intended",
             );
         }
     }
 }
 
-struct SyncTargetFinder {
-    targets: BTreeSet<String>,
-    spans: Vec<groovylint_core::Span>,
-}
-
-impl crate::traverse::AstVisitor for SyncTargetFinder {
-    fn enter(&mut self, node: NodeRef<'_>) {
-        let NodeRef::Stmt(Stmt::Synchronized(sync)) = node else {
-            return;
-        };
-        if let Some(name) = variable_name(&sync.expression)
-            && self.targets.contains(name)
-        {
-            self.spans.push(sync.span);
-        }
+fn field_is_reentrant_lock(field: &groovylint_syntax::ast::FieldDecl) -> bool {
+    if field
+        .type_name
+        .as_deref()
+        .is_some_and(|name| simple_name(name) == "ReentrantLock")
+    {
+        return true;
     }
-
-    fn exit(&mut self, _node: NodeRef<'_>) {}
+    field
+        .init
+        .as_ref()
+        .is_some_and(|init| match &unparen(init).kind {
+            ExprKind::New { type_name, .. } | ExprKind::Cast { type_name, .. } => {
+                simple_name(type_name) == "ReentrantLock"
+            }
+            _ => false,
+        })
 }
 
 /// Flags `readObject` methods that are synchronized in serializable classes.
@@ -1663,7 +1700,7 @@ pub fn concurrency_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "SynchronizedOnReentrantLock concurrency rule.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(SynchronizedOnReentrantLockRule)),
+            || RuleInstanceImpl::Ast(Box::new(SynchronizedOnReentrantLockRule::default())),
         ),
         descriptor(
             RuleMeta::new(

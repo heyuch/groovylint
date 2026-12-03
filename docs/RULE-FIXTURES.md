@@ -55,7 +55,7 @@ What the harvester has to undo, because the tests are Groovy rather than plain t
 
 ```
 2959 cases (1565 expected violations, 1394 expected silence) over 398 rules
-2281 match CodeNarc      535 recorded as known differences      143 for rules out of scope
+2321 match CodeNarc      495 recorded as known differences      143 for rules out of scope
 ```
 
 Of the 382 rules this project registers, 378 have fixtures. The 20 corpus rules without
@@ -66,14 +66,14 @@ Known differences, by cause:
 
 | Cause | Cases | What it means |
 |---|---|---|
-| `missed` | 207 | the rule does not report a case CodeNarc reports |
-| `false-positive` | 183 | the rule reports a case CodeNarc allows |
-| `other-line` | 90 | the rule fires, but points at a different line |
+| `missed` | 188 | the rule does not report a case CodeNarc reports |
+| `false-positive` | 165 | the rule reports a case CodeNarc allows |
+| `other-line` | 87 | the rule fires, but points at a different line |
 | `ours-parser` | 55 | the snippet uses syntax our parser rejects |
 
 ### December 2026 triage
 
-The first triage reduced the ledger from 609 to 535 cases. Two fixes were in the
+The triage reduced the ledger from 609 to 495 cases. Two fixes were in the
 harvester rather than in rules:
 
 - `assertViolations` argument lists were truncated at 600 characters, so a case
@@ -96,6 +96,18 @@ Rules fixed in the same pass:
 - `UnnecessaryTernaryExpression`: CodeNarc's constant/boolean-condition rules.
 - `UnusedVariable`: assignment targets, `@BaseScript`/`@Field`, and
   `ignoreVariableNames` wildcards (remaining whole-rule gap is method scope).
+- `BlankLineBeforePackage`: the check is "no blank line before package", with
+  blank lines inside block comments ignored.
+- `JUnitSetUpCallsSuper` / `JUnitTearDownCallsSuper`: skip the JUnit 4/5
+  `@Before*` / `@After*` variants, including the shared unnecessary-method rules.
+- `UnnecessaryCallForLastElement`: `get`/`getAt` and `length` forms.
+- `SynchronizedOnReentrantLock`: field type inference from initializers, casts,
+  nested classes and anonymous classes.
+- `BooleanMethodReturnsNull`: infer implicit Boolean returns and analyze closures.
+- `DuplicateStringLiteral`: per-class scope, static field and annotation handling,
+  and exact `ignoreStrings` values (including whitespace and empty strings).
+- `GroovyLangImmutable`: distinguish the Groovy/transform/Javax annotations,
+  handle import aliases, and report the annotation line.
 
 The remaining `ours-parser` cases are still a parser work list, not a rule work
 list. The largest remaining groups are indentation spacing rules, type-resolution
@@ -135,7 +147,7 @@ count, which is a different discussion from correctness.
 subprocess per case. It prints:
 
 ```
-codenarc fixtures: 2281 match, 535 known differences (55 blocked by our parser), 143 for rules out of scope
+codenarc fixtures: 2321 match, 495 known differences (55 blocked by our parser), 143 for rules out of scope
 ```
 
 ## Fixing a difference

@@ -8,7 +8,7 @@ use crate::rule::{
     AstRule, Category, DiagnosticSink, FileContext, FileRule, NodeKind, NodeMask, NodeRef, Rule,
     RuleMeta,
 };
-use crate::rules::util::{simple_name, unparen, variable_name};
+use crate::rules::util::{first_annotation_line, simple_name, unparen, variable_name};
 
 fn is_false(expr: &Expr) -> bool {
     matches!(
@@ -682,30 +682,51 @@ impl AstRule for GroovyLangImmutableRule {
         let NodeRef::Class(class) = node else {
             return;
         };
-        let import_text = context
-            .script
-            .imports
+        let class_line = context.source.line_col(class.span.start).line;
+        let annotation_line = first_annotation_line(context, class_line);
+        let annotation_text = context
+            .source
+            .line_text(annotation_line)
+            .unwrap_or_default()
+            .trim();
+        let raw_name = annotation_text
+            .trim_start_matches('@')
+            .split(|character: char| character.is_whitespace() || character == '(')
+            .next()
+            .unwrap_or_default();
+        let imports = &context.script.imports;
+        let lang_imported = imports
             .iter()
-            .map(|import| import.path.as_str())
-            .collect::<Vec<_>>();
-        let transform_imported = import_text.contains(&"groovy.transform.Immutable")
-            || import_text.contains(&"groovy.transform.*")
-            || import_text.contains(&"javax.annotation.concurrent.Immutable");
-        for annotation in &class.annotations {
-            if annotation == "groovy.lang.Immutable"
-                || (annotation == "Immutable" && !transform_imported)
-                || import_text.iter().any(|path| {
-                    path.starts_with("groovy.lang.Immutable")
-                        && annotation.ends_with(path.split('.').next_back().unwrap_or(""))
-                })
-            {
-                sink.report(
-                    class.span,
-                    "groovy.lang.Immutable is deprecated; use groovy.transform.Immutable",
-                );
-                return;
-            }
+            .any(|import| import.path == "groovy.lang.Immutable");
+        let transform_imported = imports.iter().any(|import| {
+            import.path == "groovy.transform.Immutable" || import.path == "groovy.transform.*"
+        });
+        let javax_imported = imports
+            .iter()
+            .any(|import| import.path == "javax.annotation.concurrent.Immutable");
+        let lang_alias = imports.iter().find_map(|import| {
+            (import.path == "groovy.lang.Immutable")
+                .then_some(import.alias.as_deref())
+                .flatten()
+        });
+        let is_lang = raw_name == "groovy.lang.Immutable"
+            || annotation_text.contains("groovy.lang.Immutable")
+            || (raw_name == "Immutable"
+                && (lang_imported || (!transform_imported && !javax_imported)))
+            || lang_alias.is_some_and(|alias| alias == raw_name);
+        let is_other = annotation_text.contains("groovy.transform.Immutable")
+            || annotation_text.contains("javax.annotation.concurrent.Immutable")
+            || (!is_lang && raw_name == "Immutable" && transform_imported);
+        if !is_lang || is_other {
+            return;
         }
+        let Some(span) = context.source.line_span(annotation_line) else {
+            return;
+        };
+        sink.report(
+            span,
+            "groovy.lang.Immutable is deprecated; use groovy.transform.Immutable",
+        );
     }
 }
 
@@ -785,6 +806,9 @@ impl AstRule for DuplicateNumberLiteralRule {
 /// Flags repeated string literals.
 pub struct DuplicateStringLiteralRule {
     seen: std::collections::BTreeSet<String>,
+    seen_spans: std::collections::BTreeSet<(usize, usize)>,
+    saved_scopes: Vec<std::collections::BTreeSet<String>>,
+    field_stack: Vec<bool>,
     ignored: Vec<String>,
     minimum_length: Option<usize>,
 }
@@ -793,6 +817,9 @@ impl Default for DuplicateStringLiteralRule {
     fn default() -> Self {
         Self {
             seen: std::collections::BTreeSet::new(),
+            seen_spans: std::collections::BTreeSet::new(),
+            saved_scopes: Vec::new(),
+            field_stack: Vec::new(),
             ignored: vec![String::new()],
             minimum_length: None,
         }
@@ -806,12 +833,7 @@ impl Rule for DuplicateStringLiteralRule {
                 .get("ignoreStringsDelimiter")
                 .and_then(|delimiter| delimiter.chars().next())
                 .unwrap_or(',');
-            self.ignored = value
-                .split(delimiter)
-                .map(str::trim)
-                .filter(|part| !part.is_empty())
-                .map(ToString::to_string)
-                .collect();
+            self.ignored = value.split(delimiter).map(ToString::to_string).collect();
         }
         if let Some(value) = properties.get("duplicateStringMinimumLength") {
             self.minimum_length = Some(
@@ -827,34 +849,69 @@ impl Rule for DuplicateStringLiteralRule {
 
 impl AstRule for DuplicateStringLiteralRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Expr)
+        NodeMask::of(NodeKind::Class)
+            .union(NodeMask::of(NodeKind::Field))
+            .union(NodeMask::of(NodeKind::Expr))
     }
+
+    fn exit(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        _sink: &mut DiagnosticSink<'_>,
+    ) {
+        match node {
+            NodeRef::Class(_) => {
+                if let Some(saved) = self.saved_scopes.pop() {
+                    self.seen = saved;
+                }
+            }
+            NodeRef::Field(_) => {
+                self.field_stack.pop();
+            }
+            _ => {}
+        }
+    }
+
     fn enter(
         &mut self,
         node: NodeRef<'_>,
         _context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
-        let NodeRef::Expr(expr) = node else {
-            return;
-        };
-        let ExprKind::Literal(Literal::String(value)) = &expr.kind else {
-            return;
-        };
-        let value = value.trim_matches('"').trim_matches('\'');
-        if self.ignored.iter().any(|ignored| ignored == value) {
-            return;
-        }
-        if let Some(minimum) = self.minimum_length
-            && value.chars().count() < minimum
-        {
-            return;
-        }
-        if !self.seen.insert(value.to_string()) {
-            sink.report(
-                expr.span,
-                format!("The string literal \"{value}\" is duplicated"),
-            );
+        match node {
+            NodeRef::Class(_) => {
+                self.saved_scopes.push(std::mem::take(&mut self.seen));
+            }
+            NodeRef::Field(field) => {
+                self.field_stack.push(field.is_static);
+            }
+            NodeRef::Expr(expr) => {
+                if self.field_stack.last().copied() == Some(true)
+                    || !self.seen_spans.insert((expr.span.start, expr.span.end))
+                {
+                    return;
+                }
+                let ExprKind::Literal(Literal::String(value)) = &expr.kind else {
+                    return;
+                };
+                let value = value.trim_matches('"').trim_matches('\'');
+                if self.ignored.iter().any(|ignored| ignored == value) {
+                    return;
+                }
+                if let Some(minimum) = self.minimum_length
+                    && value.chars().count() < minimum
+                {
+                    return;
+                }
+                if !self.seen.insert(value.to_string()) {
+                    sink.report(
+                        expr.span,
+                        format!("The string literal \"{value}\" is duplicated"),
+                    );
+                }
+            }
+            _ => {}
         }
     }
 }

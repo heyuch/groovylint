@@ -15,15 +15,10 @@ AddEmptyString/*	missed: we do not report this case yet
 AssignCollectionSort/*	missed: we do not report this case yet
 AssignCollectionUnique/*	missed: we do not report this case yet
 AssignmentToStaticFieldFromInstanceMethod/*	other-line: the rule fires but on a different line
-BlankLineBeforePackage/002.groovy	missed: we do not report this case yet
-BlankLineBeforePackage/003.groovy	missed: we do not report this case yet
-BlankLineBeforePackage/004.groovy	missed: we do not report this case yet
-BlankLineBeforePackage/005.groovy	false-positive: we report a case CodeNarc allows
 BlockEndsWithBlankLine/*	other-line: the rule fires but on a different line
 BlockStartsWithBlankLine/001.groovy	false-positive: we report a case CodeNarc allows
 BlockStartsWithBlankLine/007.groovy	other-line: the rule fires but on a different line
 BlockStartsWithBlankLine/010.groovy	ours-parser: our parser rejects this syntax
-BooleanMethodReturnsNull/*	missed: we do not report this case yet
 BracesForClass/*	false-positive: we report a case CodeNarc allows
 BracesForTryCatchFinally/*	ours-parser: our parser rejects this syntax
 BusyWait/*	false-positive: we report a case CodeNarc allows
@@ -80,7 +75,6 @@ DuplicateMapLiteral/008.groovy	other-line: the rule fires but on a different lin
 DuplicateMapLiteral/013.groovy	missed: we do not report this case yet
 DuplicateNumberLiteral/002.groovy	other-line: the rule fires but on a different line
 DuplicateNumberLiteral/015.groovy	false-positive: we report a case CodeNarc allows
-DuplicateStringLiteral/*	false-positive: we report a case CodeNarc allows
 EmptyForStatement/*	ours-parser: our parser rejects this syntax
 EmptyMethodInAbstractClass/000.groovy	false-positive: we report a case CodeNarc allows
 EmptyMethodInAbstractClass/002.groovy	missed: we do not report this case yet
@@ -119,11 +113,6 @@ GetterMethodCouldBeProperty/001.groovy	false-positive: we report a case CodeNarc
 GetterMethodCouldBeProperty/009.groovy	missed: we do not report this case yet
 GetterMethodCouldBeProperty/013.groovy	missed: we do not report this case yet
 GetterMethodCouldBeProperty/014.groovy	other-line: the rule fires but on a different line
-GroovyLangImmutable/000.groovy	false-positive: we report a case CodeNarc allows
-GroovyLangImmutable/004.groovy	other-line: the rule fires but on a different line
-GroovyLangImmutable/005.groovy	other-line: the rule fires but on a different line
-GroovyLangImmutable/006.groovy	missed: we do not report this case yet
-GroovyLangImmutable/008.groovy	false-positive: we report a case CodeNarc allows
 HardCodedWindowsFileSeparator/*	false-positive: we report a case CodeNarc allows
 IfStatementCouldBeTernary/002.groovy	false-positive: we report a case CodeNarc allows
 IfStatementCouldBeTernary/003.groovy	false-positive: we report a case CodeNarc allows
@@ -189,11 +178,7 @@ JUnitPublicNonTestMethod/002.groovy	missed: we do not report this case yet
 JUnitPublicNonTestMethod/004.groovy	false-positive: we report a case CodeNarc allows
 JUnitPublicNonTestMethod/021.groovy	false-positive: we report a case CodeNarc allows
 JUnitPublicProperty/*	false-positive: we report a case CodeNarc allows
-JUnitSetUpCallsSuper/*	false-positive: we report a case CodeNarc allows
-JUnitTearDownCallsSuper/*	false-positive: we report a case CodeNarc allows
 JUnitTestMethodWithoutAssert/*	false-positive: we report a case CodeNarc allows
-JUnitUnnecessarySetUp/*	false-positive: we report a case CodeNarc allows
-JUnitUnnecessaryTearDown/*	false-positive: we report a case CodeNarc allows
 JUnitUnnecessaryThrowsException/*	false-positive: we report a case CodeNarc allows
 JavaIoPackageAccess/000.groovy	false-positive: we report a case CodeNarc allows
 JavaIoPackageAccess/005.groovy	missed: we do not report this case yet
@@ -325,7 +310,6 @@ StaticCalendarField/*	missed: we do not report this case yet
 StaticDateFormatField/*	missed: we do not report this case yet
 StaticSimpleDateFormatField/*	missed: we do not report this case yet
 SwallowThreadDeath/*	missed: we do not report this case yet
-SynchronizedOnReentrantLock/*	missed: we do not report this case yet
 SynchronizedReadObjectMethod/*	missed: we do not report this case yet
 SystemErrPrint/*	other-line: the rule fires but on a different line
 SystemExit/*	false-positive: we report a case CodeNarc allows
@@ -343,11 +327,6 @@ UnnecessaryBigDecimalInstantiation/*	false-positive: we report a case CodeNarc a
 UnnecessaryBigIntegerInstantiation/*	false-positive: we report a case CodeNarc allows
 UnnecessaryBooleanExpression/*	other-line: the rule fires but on a different line
 UnnecessaryBooleanInstantiation/*	missed: we do not report this case yet
-UnnecessaryCallForLastElement/001.groovy	missed: we do not report this case yet
-UnnecessaryCallForLastElement/002.groovy	missed: we do not report this case yet
-UnnecessaryCallForLastElement/003.groovy	missed: we do not report this case yet
-UnnecessaryCallForLastElement/004.groovy	missed: we do not report this case yet
-UnnecessaryCallForLastElement/005.groovy	other-line: the rule fires but on a different line
 UnnecessaryCast/*	false-positive: we report a case CodeNarc allows
 UnnecessaryCatchBlock/*	false-positive: we report a case CodeNarc allows
 UnnecessaryCollectCall/*	false-positive: we report a case CodeNarc allows
