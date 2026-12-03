@@ -1,6 +1,6 @@
 # Unified analysis run
 
-Status: **proposal**, not implemented.
+Status: **proposal**, not implemented. Tracked as M4.1 in [ROADMAP.md](../ROADMAP.md).
 
 ## 1. Problem
 

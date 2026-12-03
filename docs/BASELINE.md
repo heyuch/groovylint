@@ -1,6 +1,6 @@
 # Baseline and debt ratchet
 
-Status: **proposal**, not implemented. This document defines the baseline format,
+Status: **proposal**, not implemented. Tracked as M4.1 in [ROADMAP.md](../ROADMAP.md). This document defines the baseline format,
 matching rules, CLI surface, and CI ratchet for `check`, `arch`, and `nullcheck`.
 
 ## 1. Goals

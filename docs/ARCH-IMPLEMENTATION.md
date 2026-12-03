@@ -479,3 +479,7 @@ is left is correctness, then completeness:
 7. Add baseline and `arch validate` / `arch doctor`.
 8. Add package-level cycle checks and slice support.
 9. Add Gradle module/settings integration and a Gradle `arch` task.
+10. Implement the debt baseline and CI ratchet in [BASELINE.md](BASELINE.md) /
+    ROADMAP M4.1.
+11. Implement the unified `analyze` run in [UNIFIED-ANALYSIS.md](UNIFIED-ANALYSIS.md) /
+    ROADMAP M4.1.
