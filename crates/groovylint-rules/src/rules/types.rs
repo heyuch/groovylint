@@ -5,7 +5,7 @@
 //! file name, and where? One walker answers it.
 
 use groovylint_core::Span;
-use groovylint_syntax::ast::{Expr, ExprKind, Script, Stmt};
+use groovylint_syntax::ast::{BinaryOp, Expr, ExprKind, Script, Stmt};
 
 use crate::rule::NodeRef;
 
@@ -96,6 +96,15 @@ impl crate::traverse::AstVisitor for Collector {
                 // `new Handler(org.bad.Request)`: a qualified name used as a value.
                 ExprKind::Property { .. } | ExprKind::Variable(_) => {
                     if let Some(name) = dotted_name(expr) {
+                        self.record(expr.span, &name);
+                    }
+                }
+                ExprKind::Binary {
+                    op: BinaryOp::InstanceOf,
+                    right,
+                    ..
+                } => {
+                    if let Some(name) = dotted_name(right) {
                         self.record(expr.span, &name);
                     }
                 }

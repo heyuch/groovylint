@@ -597,7 +597,13 @@ impl FileRule for UnnecessaryPackageReferenceRule {
         let mut star_packages = Vec::new();
         for import in &context.script.imports {
             if import.path.ends_with('*') {
-                star_packages.push(crate::rules::types::import_package(&import.path).to_string());
+                star_packages.push(
+                    import
+                        .path
+                        .trim_end_matches('*')
+                        .trim_end_matches('.')
+                        .to_string(),
+                );
             } else {
                 imported.push(import.path.clone());
             }
@@ -606,7 +612,7 @@ impl FileRule for UnnecessaryPackageReferenceRule {
         for reference in crate::rules::types::type_references(context.script) {
             let name = &reference.name;
             let package = name.rsplit_once('.').map(|(package, _)| package);
-            let redundant = is_auto_imported(name)
+            let redundant = (name != "java.lang.Object" && is_auto_imported(name))
                 || imported.iter().any(|candidate| candidate == name)
                 || package
                     .is_some_and(|package| star_packages.iter().any(|starred| starred == package));
@@ -624,15 +630,17 @@ impl FileRule for UnnecessaryPackageReferenceRule {
 /// Returns whether a fully qualified name is imported by default in Groovy.
 fn is_auto_imported(name: &str) -> bool {
     const PACKAGES: &[&str] = &[
-        "java.lang.",
-        "java.io.",
-        "java.net.",
-        "java.util.",
-        "groovy.lang.",
-        "groovy.util.",
+        "java.lang",
+        "java.io",
+        "java.net",
+        "java.util",
+        "groovy.lang",
+        "groovy.util",
     ];
     const CLASSES: &[&str] = &["java.math.BigDecimal", "java.math.BigInteger"];
-    PACKAGES.iter().any(|package| name.starts_with(package)) || CLASSES.contains(&name)
+    name.rsplit_once('.')
+        .is_some_and(|(package, _)| PACKAGES.contains(&package))
+        || CLASSES.contains(&name)
 }
 
 /// Flags the `public` modifier on classes and methods.
