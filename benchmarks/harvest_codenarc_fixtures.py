@@ -256,6 +256,40 @@ LINE_NUMBER = re.compile(r'line(?:Number)?\s*:\s*(\d+)')
 POSITIONAL = re.compile(r'(?:^|,)\s*(\d+)\s*(?=[,)])')
 
 
+def assertion_rest(block: str, start: int) -> str:
+    """Returns the argument list of one assertion, not a fixed 600-char slice.
+
+    ``assertViolations`` puts every expected line in one multi-line argument list;
+    truncating it silently dropped all expected lines after the first few.
+    """
+    opening = block.find('(', start)
+    if opening < 0 or block[start:opening].strip():
+        return block[start:]
+    depth = 0
+    index = opening
+    quote = None
+    escaped = False
+    while index < len(block):
+        char = block[index]
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif char == quote:
+                quote = None
+        elif char in ('\'', '"'):
+            quote = char
+        elif char == '(':
+            depth += 1
+        elif char == ')':
+            depth -= 1
+            if depth == 0:
+                return block[start:index + 1]
+        index += 1
+    return block[start:]
+
+
 def case_from_assertion(block: str, match: re.Match[str], rule_name: str,
                         expected_count: int | None, variables: dict[str, str],
                         interpolate) -> tuple[str, list[int]] | None:
@@ -277,7 +311,7 @@ def case_from_assertion(block: str, match: re.Match[str], rule_name: str,
     if expected_count == 0:
         return body, []
 
-    rest = block[end:end + 600]
+    rest = assertion_rest(block, match.end())
     if expected_count is None and 'assertInlineViolations' in block[match.start():match.end()]:
         lines = [index + 1 for index, line in enumerate(body.split('\n')) if '// violation' in line]
         return (body, lines) if lines else None
@@ -304,6 +338,14 @@ def cases_in_class(path: pathlib.Path, rule_name: str, interpolate,
     methods = split_methods(text)
     shared_literals = dict(shared or {})
     shared_literals.update(class_level_literals(text, methods))
+    for method, block in methods:
+        if method in {'setup', 'setUp', 'beforeEach'}:
+            for match in ASSIGNMENT.finditer(block):
+                if not outside(literal_spans(block), match.start()):
+                    continue
+                body, _, _ = literal_at(block, skip_space(block, match.end()))
+                if body is not None:
+                    shared_literals[match.group(1)] = body
 
     cases = []
     for method, block in methods:
@@ -322,6 +364,8 @@ def cases_in_class(path: pathlib.Path, rule_name: str, interpolate,
 
         properties = properties_in(block)
         source_path, source_name = source_location(block)
+        source_path = source_path or shared_literals.get('sourceCodePath')
+        source_name = source_name or shared_literals.get('sourceCodeName')
         variables = dict(shared_literals)
         for _, event, name, payload, expected_count in events:
             if event == 'assign':
@@ -337,7 +381,7 @@ def cases_in_class(path: pathlib.Path, rule_name: str, interpolate,
                 'source': body,
                 'lines': lines,
                 'properties': properties,
-                'path': source_path,
+                'path': source_path or source_name,
                 'name': source_name,
             })
     return cases
@@ -471,7 +515,7 @@ def harvest(project: pathlib.Path, output: pathlib.Path) -> dict[str, int]:
             numbers = sorted({line if line else 1 for line in case['lines']})
             lines = '-'
             if case['kind'] != 'none':
-                lines = ','.join(str(line) for line in numbers)
+                lines = ','.join(str(line) for line in numbers) or '?'
             # A unit separator keeps values that contain commas (ignoreStrings,
             # packageNames, ...) unambiguous.
             properties = PROPERTY_SEPARATOR.join(
@@ -490,7 +534,7 @@ def harvest(project: pathlib.Path, output: pathlib.Path) -> dict[str, int]:
 
     rows.sort()
     manifest = output / 'expectations.tsv'
-    manifest.write_text('\n'.join('\t'.join(row) for row in rows) + '\n')
+    manifest.write_text('\n'.join('\t'.join(row).rstrip() for row in rows) + '\n')
     return dict(counters)
 
 

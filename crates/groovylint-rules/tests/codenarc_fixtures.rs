@@ -95,7 +95,7 @@ fn parse_expected(field: &str) -> Expected {
     if field == "-" {
         return Expected::None;
     }
-    if field.is_empty() {
+    if field.is_empty() || field == "?" {
         return Expected::AnyLine;
     }
     let mut lines = BTreeSet::new();
@@ -123,13 +123,14 @@ fn cases(root: &Path) -> Vec<Case> {
     let mut cases = Vec::new();
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
         let fields: Vec<&str> = line.split('\t').collect();
-        assert_eq!(fields.len(), 5, "malformed row: {line}");
+        assert!((3..=5).contains(&fields.len()), "malformed row: {line}");
+        let field = |index: usize| fields.get(index).copied().unwrap_or("");
         cases.push(Case {
-            rule: fields[0].to_string(),
-            key: fields[1].to_string(),
-            source_path: (!fields[2].is_empty()).then(|| fields[2].to_string()),
-            expected: parse_expected(fields[3]),
-            properties: parse_properties(fields[4]),
+            rule: field(0).to_string(),
+            key: field(1).to_string(),
+            source_path: (!field(2).is_empty()).then(|| field(2).to_string()),
+            expected: parse_expected(field(3)),
+            properties: parse_properties(field(4)),
         });
     }
     cases

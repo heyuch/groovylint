@@ -1,7 +1,7 @@
 //! Rules that inspect type-coercion expressions.
 
 use groovylint_core::Severity;
-use groovylint_syntax::ast::ExprKind;
+use groovylint_syntax::ast::{Expr, ExprKind, Stmt};
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
 use crate::rule::{
@@ -80,6 +80,8 @@ impl Rule for RandomDoubleCoercedToZeroRule {}
 impl AstRule for RandomDoubleCoercedToZeroRule {
     fn interests(&self) -> NodeMask {
         NodeMask::of(NodeKind::Expr)
+            .union(NodeMask::of(NodeKind::Field))
+            .union(NodeMask::of(NodeKind::Method))
     }
 
     fn enter(
@@ -88,33 +90,136 @@ impl AstRule for RandomDoubleCoercedToZeroRule {
         _context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
-        let NodeRef::Expr(expr) = node else {
-            return;
-        };
-        let ExprKind::Cast {
-            expr: inner,
-            type_name,
-        } = &expr.kind
-        else {
-            return;
-        };
-        let type_name = type_name.rsplit('.').next().unwrap_or(type_name);
-        if !matches!(type_name, "int" | "Integer" | "long" | "Long") {
-            return;
+        match node {
+            NodeRef::Field(field) => {
+                if field.init.as_ref().is_some_and(contains_math_random)
+                    && field.type_name.as_deref().is_some_and(is_integral_type)
+                {
+                    sink.report(
+                        field.span,
+                        "Assigning the result of Math.random() to an integer field always results in 0",
+                    );
+                }
+            }
+            NodeRef::Method(method) => {
+                if method.return_type.as_deref().is_some_and(is_integral_type)
+                    && let Some(body) = &method.body
+                {
+                    for return_stmt in return_statements(body) {
+                        if return_stmt.value.as_ref().is_some_and(contains_math_random) {
+                            sink.report(
+                                return_stmt.span,
+                                "Returning the result of Math.random() from an integer-returning method always returns 0",
+                            );
+                        }
+                    }
+                }
+            }
+            NodeRef::Expr(expr) => {
+                let ExprKind::Cast {
+                    expr: inner,
+                    type_name,
+                } = &expr.kind
+                else {
+                    return;
+                };
+                let type_name = type_name.rsplit('.').next().unwrap_or(type_name);
+                if !is_integral_type(type_name) {
+                    return;
+                }
+                if call_with_receiver(unparen(inner), "Math", "random", 0).is_some() {
+                    let article = if type_name.starts_with('i') {
+                        "an"
+                    } else {
+                        "a"
+                    };
+                    sink.report(
+                        expr.span,
+                        format!(
+                            "Casting the result of Math.random() to {article} {type_name} always results in 0"
+                        ),
+                    );
+                }
+            }
+            _ => {}
         }
-        if call_with_receiver(inner, "Math", "random", 0).is_some() {
-            let article = if type_name.starts_with('i') {
-                "an"
-            } else {
-                "a"
-            };
-            sink.report(
-                expr.span,
-                format!(
-                    "Casting the result of Math.random() to {article} {type_name} always results in 0"
-                ),
-            );
+    }
+}
+
+fn is_integral_type(type_name: &str) -> bool {
+    matches!(
+        type_name.rsplit('.').next().unwrap_or(type_name),
+        "int" | "Integer" | "long" | "Long"
+    )
+}
+
+fn contains_math_random(expr: &Expr) -> bool {
+    match &unparen(expr).kind {
+        ExprKind::Call { .. } => call_with_receiver(expr, "Math", "random", 0).is_some(),
+        ExprKind::Ternary {
+            then_expr,
+            else_expr,
+            ..
+        } => contains_math_random(then_expr) || contains_math_random(else_expr),
+        _ => false,
+    }
+}
+
+fn return_statements(
+    block: &groovylint_syntax::ast::Block,
+) -> Vec<&groovylint_syntax::ast::ReturnStmt> {
+    let mut returns = Vec::new();
+    for statement in &block.statements {
+        collect_return_statements(statement, &mut returns);
+    }
+    returns
+}
+
+fn collect_return_statements<'a>(
+    statement: &'a Stmt,
+    returns: &mut Vec<&'a groovylint_syntax::ast::ReturnStmt>,
+) {
+    match statement {
+        Stmt::Return(return_stmt) => returns.push(return_stmt),
+        Stmt::Block(block) => {
+            for statement in &block.statements {
+                collect_return_statements(statement, returns);
+            }
         }
+        Stmt::If(branch) => {
+            collect_return_statements(&branch.then_branch, returns);
+            if let Some(else_branch) = &branch.else_branch {
+                collect_return_statements(else_branch, returns);
+            }
+        }
+        Stmt::While(statement) => collect_return_statements(&statement.body, returns),
+        Stmt::DoWhile(statement) => collect_return_statements(&statement.body, returns),
+        Stmt::For(statement) => collect_return_statements(&statement.body, returns),
+        Stmt::ForEach(statement) => collect_return_statements(&statement.body, returns),
+        Stmt::Try(statement) => {
+            for statement in &statement.body.statements {
+                collect_return_statements(statement, returns);
+            }
+            for catch in &statement.catches {
+                for statement in &catch.body.statements {
+                    collect_return_statements(statement, returns);
+                }
+            }
+            if let Some(finally) = &statement.finally {
+                for statement in &finally.statements {
+                    collect_return_statements(statement, returns);
+                }
+            }
+        }
+        Stmt::Switch(statement) => {
+            for case in &statement.cases {
+                for statement in &case.body {
+                    collect_return_statements(statement, returns);
+                }
+            }
+        }
+        Stmt::Synchronized(statement) => collect_return_statements(&statement.body, returns),
+        _ => {}
     }
 }
 

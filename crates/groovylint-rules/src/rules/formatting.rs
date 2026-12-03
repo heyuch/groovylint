@@ -412,14 +412,41 @@ impl AstRule for MissingBlankLineBeforeAnnotatedFieldRule {
         if line <= 1 {
             return;
         }
+        let mut first = line;
+        let mut comment_seen = false;
+        while first > 1 {
+            let previous = trimmed(context, first - 1);
+            if previous.starts_with('@') {
+                first -= 1;
+            } else if previous.starts_with("//")
+                || previous.starts_with("/*")
+                || previous.starts_with('*')
+                || previous.ends_with("*/")
+            {
+                comment_seen = true;
+                first -= 1;
+            } else {
+                break;
+            }
+        }
+        // A comment between fields is the separator CodeNarc expects.
+        if comment_seen {
+            return;
+        }
+        // An annotation written on the declaration line is already part of the
+        // declaration CodeNarc sees; only a leading annotation line needs the
+        // blank-line check.
+        if first == line && trimmed(context, line).contains('@') {
+            return;
+        }
         if self
             .class_lines
             .last()
-            .is_some_and(|class_line| *class_line + 1 == line)
+            .is_some_and(|class_line| *class_line + 1 == first)
         {
             return;
         }
-        let previous = trimmed(context, line - 1);
+        let previous = trimmed(context, first - 1);
         // `CodeNarc` deliberately skips a field that sits directly below the
         // class declaration.
         if previous.is_empty()

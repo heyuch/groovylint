@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   remaining 22 are the unsupported Grails/Jenkins/Spock classes.
 
 ### Added
+- CodeNarc fixture parity: fixed the harvester's assertion-list truncation and
+  setup source paths, plus field-aware concurrency rules, array-return, random
+  cast, ternary and unused-variable cases. Fixture ledger is now 2281 matching /
+  535 known differences.
 - Architecture rules: a typed TOML target/rule model, FileFacts extraction,
   project index, dependency graph, target matchers, most shape/dependency/
   composition constraints, a `FactPlan`, fused FileFacts collection in the

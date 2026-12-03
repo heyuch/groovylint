@@ -913,49 +913,178 @@ impl AstRule for PublicInstanceFieldRule {
     }
 }
 
-/// Flags methods that return `null` instead of an empty array.
+/// Flags methods and closures that return `null` instead of an empty array.
 pub struct ReturnsNullInsteadOfEmptyArrayRule;
 
 impl Rule for ReturnsNullInsteadOfEmptyArrayRule {}
 
-impl AstRule for ReturnsNullInsteadOfEmptyArrayRule {
-    fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Method)
+impl FileRule for ReturnsNullInsteadOfEmptyArrayRule {
+    fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
+        let mut visitor = NullArrayReturnVisitor {
+            sink,
+            closures: Vec::new(),
+        };
+        crate::traverse::walk_script(context.script, &mut visitor);
+    }
+}
+
+struct NullArrayReturnVisitor<'a, 'b> {
+    sink: &'a mut DiagnosticSink<'b>,
+    closures: Vec<groovylint_core::Span>,
+}
+
+impl crate::traverse::AstVisitor for NullArrayReturnVisitor<'_, '_> {
+    fn enter(&mut self, node: NodeRef<'_>) {
+        match node {
+            NodeRef::Method(method) => {
+                if method_returns_array(method)
+                    && let Some(body) = &method.body
+                {
+                    report_null_returns(body, self.sink);
+                }
+            }
+            NodeRef::Expr(expr) => {
+                let ExprKind::Closure { body, .. } = &expr.kind else {
+                    return;
+                };
+                if !self.closures.contains(&expr.span) && closure_returns_array(body) {
+                    self.closures.push(expr.span);
+                    report_null_returns(body, self.sink);
+                }
+            }
+            _ => {}
+        }
     }
 
-    fn enter(
-        &mut self,
-        node: NodeRef<'_>,
-        _context: &FileContext<'_>,
-        sink: &mut DiagnosticSink<'_>,
-    ) {
-        let NodeRef::Method(method) = node else {
-            return;
-        };
-        let Some(return_type) = &method.return_type else {
-            return;
-        };
-        if !return_type.ends_with("[]") {
-            return;
+    fn exit(&mut self, _node: NodeRef<'_>) {}
+}
+
+fn method_returns_array(method: &MethodDecl) -> bool {
+    method
+        .return_type
+        .as_deref()
+        .is_some_and(|return_type| return_type.ends_with("[]"))
+        || method
+            .body
+            .as_ref()
+            .is_some_and(block_contains_array_return)
+}
+
+fn closure_returns_array(block: &Block) -> bool {
+    block_contains_array_return(block)
+}
+
+fn block_contains_array_return(block: &Block) -> bool {
+    block.statements.iter().any(statement_contains_array_return)
+}
+
+fn statement_contains_array_return(statement: &Stmt) -> bool {
+    match statement {
+        Stmt::Return(ret) => ret
+            .value
+            .as_ref()
+            .is_some_and(expression_contains_array_cast),
+        Stmt::Block(block) => block_contains_array_return(block),
+        Stmt::If(branch) => {
+            statement_contains_array_return(&branch.then_branch)
+                || branch
+                    .else_branch
+                    .as_ref()
+                    .is_some_and(|branch| statement_contains_array_return(branch))
         }
-        let Some(body) = &method.body else {
-            return;
-        };
-        for statement in &body.statements {
-            let Stmt::Return(return_stmt) = statement else {
-                continue;
-            };
-            let Some(value) = &return_stmt.value else {
-                continue;
-            };
-            if !matches!(unparen(value).kind, ExprKind::Literal(Literal::Null)) {
-                continue;
+        Stmt::While(statement) => statement_contains_array_return(&statement.body),
+        Stmt::DoWhile(statement) => statement_contains_array_return(&statement.body),
+        Stmt::For(statement) => statement_contains_array_return(&statement.body),
+        Stmt::ForEach(statement) => statement_contains_array_return(&statement.body),
+        Stmt::Try(statement) => {
+            block_contains_array_return(&statement.body)
+                || statement
+                    .catches
+                    .iter()
+                    .any(|catch| block_contains_array_return(&catch.body))
+                || statement
+                    .finally
+                    .as_ref()
+                    .is_some_and(block_contains_array_return)
+        }
+        Stmt::Switch(statement) => statement
+            .cases
+            .iter()
+            .any(|case| case.body.iter().any(statement_contains_array_return)),
+        Stmt::Synchronized(statement) => statement_contains_array_return(&statement.body),
+        _ => false,
+    }
+}
+
+fn expression_contains_array_cast(expr: &Expr) -> bool {
+    match &unparen(expr).kind {
+        ExprKind::Cast { type_name, .. } => type_name.ends_with("[]"),
+        ExprKind::Ternary {
+            then_expr,
+            else_expr,
+            ..
+        } => expression_contains_array_cast(then_expr) || expression_contains_array_cast(else_expr),
+        _ => false,
+    }
+}
+
+fn report_null_returns(block: &Block, sink: &mut DiagnosticSink<'_>) {
+    for statement in &block.statements {
+        report_null_returns_in_statement(statement, sink);
+    }
+}
+
+fn report_null_returns_in_statement(statement: &Stmt, sink: &mut DiagnosticSink<'_>) {
+    match statement {
+        Stmt::Return(ret) => {
+            if ret.value.as_ref().is_some_and(expression_returns_null) {
+                sink.report(
+                    ret.span,
+                    "Consider returning a zero-length array rather than null",
+                );
             }
-            sink.report(
-                return_stmt.span,
-                "Consider returning a zero-length array rather than null",
-            );
         }
+        Stmt::Block(block) => report_null_returns(block, sink),
+        Stmt::If(branch) => {
+            report_null_returns_in_statement(&branch.then_branch, sink);
+            if let Some(else_branch) = &branch.else_branch {
+                report_null_returns_in_statement(else_branch, sink);
+            }
+        }
+        Stmt::While(statement) => report_null_returns_in_statement(&statement.body, sink),
+        Stmt::DoWhile(statement) => report_null_returns_in_statement(&statement.body, sink),
+        Stmt::For(statement) => report_null_returns_in_statement(&statement.body, sink),
+        Stmt::ForEach(statement) => report_null_returns_in_statement(&statement.body, sink),
+        Stmt::Try(statement) => {
+            report_null_returns(&statement.body, sink);
+            for catch in &statement.catches {
+                report_null_returns(&catch.body, sink);
+            }
+            if let Some(finally) = &statement.finally {
+                report_null_returns(finally, sink);
+            }
+        }
+        Stmt::Switch(statement) => {
+            for case in &statement.cases {
+                for statement in &case.body {
+                    report_null_returns_in_statement(statement, sink);
+                }
+            }
+        }
+        Stmt::Synchronized(statement) => report_null_returns_in_statement(&statement.body, sink),
+        _ => {}
+    }
+}
+
+fn expression_returns_null(expr: &Expr) -> bool {
+    match &unparen(expr).kind {
+        ExprKind::Literal(Literal::Null) => true,
+        ExprKind::Ternary {
+            then_expr,
+            else_expr,
+            ..
+        } => expression_returns_null(then_expr) || expression_returns_null(else_expr),
+        _ => false,
     }
 }
 
@@ -2104,7 +2233,7 @@ pub fn design_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "ReturnsNullInsteadOfEmptyArray design rule.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(ReturnsNullInsteadOfEmptyArrayRule)),
+            || RuleInstanceImpl::File(Box::new(ReturnsNullInsteadOfEmptyArrayRule)),
         ),
         descriptor(
             RuleMeta::new(

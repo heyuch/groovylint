@@ -55,7 +55,7 @@ What the harvester has to undo, because the tests are Groovy rather than plain t
 
 ```
 2959 cases (1565 expected violations, 1394 expected silence) over 398 rules
-2207 match CodeNarc      609 recorded as known differences      143 for rules out of scope
+2281 match CodeNarc      535 recorded as known differences      143 for rules out of scope
 ```
 
 Of the 382 rules this project registers, 378 have fixtures. The 20 corpus rules without
@@ -66,10 +66,40 @@ Known differences, by cause:
 
 | Cause | Cases | What it means |
 |---|---|---|
-| `missed` | 253 | the rule does not report a case CodeNarc reports |
-| `false-positive` | 197 | the rule reports a case CodeNarc allows |
-| `other-line` | 104 | the rule fires, but points at a different line |
+| `missed` | 207 | the rule does not report a case CodeNarc reports |
+| `false-positive` | 183 | the rule reports a case CodeNarc allows |
+| `other-line` | 90 | the rule fires, but points at a different line |
 | `ours-parser` | 55 | the snippet uses syntax our parser rejects |
+
+### December 2026 triage
+
+The first triage reduced the ledger from 609 to 535 cases. Two fixes were in the
+harvester rather than in rules:
+
+- `assertViolations` argument lists were truncated at 600 characters, so a case
+  with many expected lines only carried the first four. The corpus expected lines
+  are now complete.
+- `sourceCodeName` / `sourceCodePath` set in a `@BeforeEach setup()` were lost, so
+  path-sensitive rules saw the generated fixture filename instead of the name the
+  test intended.
+
+Rules fixed in the same pass:
+
+- `MissingBlankLineBeforeAnnotatedField`: annotation lines, comments and fields
+  directly below the class declaration.
+- `SynchronizedOnString` and `SynchronizedOnBoxedPrimitive`: resolve field types
+  instead of only looking at literals; anonymous-class field scopes included.
+- `ThreadGroup`: constructor calls and zero-argument `getThreadGroup()`.
+- `ReturnsNullInsteadOfEmptyArray`: closures, nested control flow, ternary
+  branches and array casts.
+- `RandomDoubleCoercedToZero`: fields, returns and parenthesized casts.
+- `UnnecessaryTernaryExpression`: CodeNarc's constant/boolean-condition rules.
+- `UnusedVariable`: assignment targets, `@BaseScript`/`@Field`, and
+  `ignoreVariableNames` wildcards (remaining whole-rule gap is method scope).
+
+The remaining `ours-parser` cases are still a parser work list, not a rule work
+list. The largest remaining groups are indentation spacing rules, type-resolution
+rules, and line-attribution differences.
 
 The `ours-parser` cases are a parser work list, not a rule work list. The first pass
 over them removed the largest clusters: `def` in a parameter list, modifiers after a
@@ -105,7 +135,7 @@ count, which is a different discussion from correctness.
 subprocess per case. It prints:
 
 ```
-codenarc fixtures: 1964 match, 879 known differences (124 blocked by our parser), 143 for rules out of scope
+codenarc fixtures: 2281 match, 535 known differences (55 blocked by our parser), 143 for rules out of scope
 ```
 
 ## Fixing a difference

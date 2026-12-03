@@ -19,6 +19,7 @@ struct NameCollector<'a> {
     /// treats `getX`/`setX`/`isX` as used when `x` appears anywhere.
     member_names: BTreeSet<String>,
     class_names: &'a BTreeSet<String>,
+    assignment_targets: BTreeSet<(String, usize, usize)>,
 }
 
 impl AstVisitor for NameCollector<'_> {
@@ -35,9 +36,21 @@ impl AstVisitor for NameCollector<'_> {
         let NodeRef::Expr(expr) = node else {
             return;
         };
+        if let ExprKind::Assign { target, .. } = &expr.kind
+            && let ExprKind::Variable(name) = &target.kind
+        {
+            self.assignment_targets
+                .insert((name.clone(), target.span.start, target.span.end));
+        }
         match &expr.kind {
             ExprKind::Variable(name) => {
-                self.names.insert(name.clone());
+                if !self.assignment_targets.contains(&(
+                    name.clone(),
+                    expr.span.start,
+                    expr.span.end,
+                )) {
+                    self.names.insert(name.clone());
+                }
                 self.member_names.insert(name.clone());
             }
             // `CodeNarc` only counts a member as used when it is reached through
@@ -162,6 +175,7 @@ fn collect_names(script: &Script) -> (BTreeSet<String>, BTreeSet<String>) {
         names: BTreeSet::new(),
         member_names: BTreeSet::new(),
         class_names: &class_names,
+        assignment_targets: BTreeSet::new(),
     };
     traverse::walk_script(script, &mut collector);
     (collector.names, collector.member_names)
@@ -172,6 +186,7 @@ fn names_in_method(method: &MethodDecl, class_names: &BTreeSet<String>) -> BTree
         names: BTreeSet::new(),
         member_names: BTreeSet::new(),
         class_names,
+        assignment_targets: BTreeSet::new(),
     };
     if let Some(body) = &method.body {
         traverse::walk_block(body, &mut collector);
@@ -626,9 +641,19 @@ impl UnusedObjectRule {
 }
 
 /// Flags local variables that the file never reads.
-pub struct UnusedVariableRule;
+#[derive(Default)]
+pub struct UnusedVariableRule {
+    ignored_names: Vec<String>,
+}
 
-impl Rule for UnusedVariableRule {}
+impl Rule for UnusedVariableRule {
+    fn configure(&mut self, properties: &RuleProperties) -> Result<(), String> {
+        self.ignored_names = properties
+            .get("ignoreVariableNames")
+            .map_or_else(Vec::new, |value| split_names(value));
+        Ok(())
+    }
+}
 
 impl FileRule for UnusedVariableRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
@@ -640,12 +665,31 @@ impl FileRule for UnusedVariableRule {
         traverse::walk_script(context.script, &mut collector);
 
         for (name, span) in declarations {
-            if used.contains(&name) {
+            if used.contains(&name)
+                || self
+                    .ignored_names
+                    .iter()
+                    .any(|pattern| wildcard_matches(pattern, &name))
+            {
                 continue;
             }
             sink.report(span, format!("Variable [{name}] is never referenced"));
         }
     }
+}
+
+fn wildcard_matches(pattern: &str, name: &str) -> bool {
+    fn matches(pattern: &[u8], name: &[u8]) -> bool {
+        match pattern.split_first() {
+            None => name.is_empty(),
+            Some((b'*', rest)) => {
+                matches(rest, name) || (!name.is_empty() && matches(pattern, &name[1..]))
+            }
+            Some((b'?', rest)) => !name.is_empty() && matches(rest, &name[1..]),
+            Some((character, rest)) => name.first() == Some(character) && matches(rest, &name[1..]),
+        }
+    }
+    matches(pattern.as_bytes(), name.as_bytes())
 }
 
 /// Collects local variable declarations.
@@ -655,7 +699,14 @@ struct DeclarationCollector<'a> {
 
 impl AstVisitor for DeclarationCollector<'_> {
     fn enter(&mut self, node: NodeRef<'_>) {
-        if let NodeRef::Stmt(Stmt::VarDecl(decl)) = node {
+        if let NodeRef::Stmt(Stmt::VarDecl(decl)) = node
+            && !decl.annotations.iter().any(|annotation| {
+                matches!(
+                    annotation.rsplit('.').next().unwrap_or(annotation),
+                    "BaseScript" | "Field"
+                )
+            })
+        {
             self.declarations.push((decl.name.clone(), decl.span));
         }
     }
@@ -705,7 +756,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Warning,
                 "Checks for local variables that are never read.",
             ),
-            || RuleInstanceImpl::File(Box::new(UnusedVariableRule)),
+            || RuleInstanceImpl::File(Box::new(UnusedVariableRule::default())),
         ),
         descriptor(
             RuleMeta::new(

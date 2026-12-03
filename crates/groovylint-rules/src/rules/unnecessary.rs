@@ -2,7 +2,7 @@
 
 use groovylint_core::Severity;
 use groovylint_syntax::ast::{
-    AssignOp, BinaryOp, ClassDecl, Expr, ExprKind, Item, Literal, MethodDecl, Stmt,
+    AssignOp, BinaryOp, ClassDecl, Expr, ExprKind, Item, Literal, MethodDecl, Stmt, UnaryOp,
 };
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
@@ -19,6 +19,13 @@ fn is_null(expr: &Expr) -> bool {
 fn bool_literal(expr: &Expr) -> Option<bool> {
     match &unparen(expr).kind {
         ExprKind::Literal(Literal::Boolean(value)) => Some(*value),
+        ExprKind::Property { receiver, name, .. } if matches!(&unparen(receiver).kind, ExprKind::Variable(value) if value == "Boolean") => {
+            match name.as_str() {
+                "TRUE" => Some(true),
+                "FALSE" => Some(false),
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -823,7 +830,7 @@ impl AstRule for UnnecessaryBooleanExpressionRule {
                 right,
             } => is_constant(left) || is_constant(right),
             ExprKind::Unary {
-                op: groovylint_syntax::ast::UnaryOp::Not,
+                op: UnaryOp::Not,
                 operand,
             } => is_constant(operand),
             _ => false,
@@ -1204,6 +1211,44 @@ impl AstRule for UnnecessaryParenthesesForMethodCallWithClosureRule {
     }
 }
 
+fn is_boolean_condition(expr: &Expr) -> bool {
+    match &unparen(expr).kind {
+        ExprKind::Unary {
+            op: UnaryOp::Not, ..
+        } => true,
+        ExprKind::Binary { op, .. } => matches!(
+            op,
+            BinaryOp::Eq
+                | BinaryOp::NotEq
+                | BinaryOp::Lt
+                | BinaryOp::Le
+                | BinaryOp::Gt
+                | BinaryOp::Ge
+                | BinaryOp::And
+                | BinaryOp::Or
+                | BinaryOp::RegexMatch
+        ),
+        _ => false,
+    }
+}
+
+fn same_constant(left: &Expr, right: &Expr) -> bool {
+    match (&unparen(left).kind, &unparen(right).kind) {
+        (ExprKind::Literal(Literal::Null), ExprKind::Literal(Literal::Null)) => true,
+        (ExprKind::Literal(Literal::Boolean(left)), ExprKind::Literal(Literal::Boolean(right))) => {
+            left == right
+        }
+        (ExprKind::Literal(Literal::Number(left)), ExprKind::Literal(Literal::Number(right))) => {
+            left == right
+        }
+        (ExprKind::Literal(Literal::String(left)), ExprKind::Literal(Literal::String(right))) => {
+            left.trim_matches('\'').trim_matches('"') == right.trim_matches('\'').trim_matches('"')
+        }
+        (ExprKind::Variable(left), ExprKind::Variable(right)) => left == right,
+        _ => false,
+    }
+}
+
 /// Flags ternaries that return booleans or repeat a branch.
 pub struct UnnecessaryTernaryExpressionRule;
 
@@ -1217,27 +1262,29 @@ impl AstRule for UnnecessaryTernaryExpressionRule {
     fn enter(
         &mut self,
         node: NodeRef<'_>,
-        context: &FileContext<'_>,
+        _context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
         let NodeRef::Expr(expr) = node else {
             return;
         };
         let ExprKind::Ternary {
+            is_elvis: false,
+            condition,
             then_expr,
             else_expr,
-            ..
         } = &expr.kind
         else {
             return;
         };
-        let both_boolean = bool_literal(then_expr).is_some() && bool_literal(else_expr).is_some();
-        let same = expr_text(then_expr, context.source.text())
-            == expr_text(else_expr, context.source.text());
-        if !both_boolean && !same {
-            return;
+        let same = same_constant(then_expr, else_expr);
+        let boolean_pair = matches!(
+            (bool_literal(then_expr), bool_literal(else_expr)),
+            (Some(true), Some(false)) | (Some(false), Some(true))
+        );
+        if same || (boolean_pair && is_boolean_condition(condition)) {
+            sink.report(expr.span, "The ternary expression is unnecessary");
         }
-        sink.report(expr.span, "The ternary expression is unnecessary");
     }
 }
 

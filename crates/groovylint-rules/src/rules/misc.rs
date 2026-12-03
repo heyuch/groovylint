@@ -292,14 +292,34 @@ impl AstRule for SynchronizedOnGetClassRule {
     }
 }
 
-/// Flags `synchronized` on strings.
-pub struct SynchronizedOnStringRule;
+/// Flags `synchronized` on string fields.
+#[derive(Default)]
+pub struct SynchronizedOnStringRule {
+    classes: Vec<BTreeMap<String, bool>>,
+}
 
 impl Rule for SynchronizedOnStringRule {}
 
 impl AstRule for SynchronizedOnStringRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Synchronized)
+        NodeMask::of(NodeKind::Class)
+            .union(NodeMask::of(NodeKind::Synchronized))
+            .union(NodeMask::of(NodeKind::Expr))
+    }
+
+    fn exit(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        _sink: &mut DiagnosticSink<'_>,
+    ) {
+        if matches!(node, NodeRef::Class(_)) {
+            self.classes.pop();
+        } else if let NodeRef::Expr(expr) = node
+            && matches!(&expr.kind, ExprKind::New { body: Some(_), .. })
+        {
+            self.classes.pop();
+        }
     }
 
     fn enter(
@@ -308,30 +328,102 @@ impl AstRule for SynchronizedOnStringRule {
         _context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
+        if let NodeRef::Class(class) = node {
+            let fields = class
+                .members
+                .iter()
+                .filter_map(|member| match member {
+                    Item::Field(field) if field_is_string(field) => {
+                        Some((field.name.clone(), true))
+                    }
+                    Item::Field(field) => Some((field.name.clone(), false)),
+                    _ => None,
+                })
+                .collect();
+            self.classes.push(fields);
+            return;
+        }
+        if let NodeRef::Expr(expr) = node
+            && let ExprKind::New {
+                body: Some(items), ..
+            } = &expr.kind
+        {
+            let fields = items
+                .iter()
+                .filter_map(|member| match member {
+                    Item::Field(field) => Some((field.name.clone(), field_is_string(field))),
+                    _ => None,
+                })
+                .collect();
+            self.classes.push(fields);
+            return;
+        }
         let NodeRef::Stmt(Stmt::Synchronized(sync)) = node else {
             return;
         };
-        if !matches!(
-            &unparen(&sync.expression).kind,
-            ExprKind::Literal(groovylint_syntax::ast::Literal::String(_))
-        ) {
+        let ExprKind::Variable(name) = &unparen(&sync.expression).kind else {
             return;
+        };
+        if self
+            .classes
+            .iter()
+            .rev()
+            .find_map(|fields| fields.get(name))
+            .copied()
+            == Some(true)
+        {
+            sink.report(
+                sync.span,
+                "Synchronizing on a String field can lead to deadlock",
+            );
         }
-        sink.report(
-            sync.span,
-            "Synchronizing on a String literal can lead to deadlock",
-        );
     }
 }
 
-/// Flags `synchronized` on boxed primitives.
-pub struct SynchronizedOnBoxedPrimitiveRule;
+fn field_is_string(field: &groovylint_syntax::ast::FieldDecl) -> bool {
+    if field
+        .type_name
+        .as_deref()
+        .is_some_and(|name| simple_name(name) == "String")
+    {
+        return true;
+    }
+    field.init.as_ref().is_some_and(|init| {
+        matches!(
+            &unparen(init).kind,
+            ExprKind::Literal(groovylint_syntax::ast::Literal::String(_))
+        )
+    })
+}
+
+/// Flags `synchronized` on boxed primitive fields.
+#[derive(Default)]
+pub struct SynchronizedOnBoxedPrimitiveRule {
+    classes: Vec<BTreeMap<String, bool>>,
+}
 
 impl Rule for SynchronizedOnBoxedPrimitiveRule {}
 
 impl AstRule for SynchronizedOnBoxedPrimitiveRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Synchronized)
+        NodeMask::of(NodeKind::Class)
+            .union(NodeMask::of(NodeKind::Synchronized))
+            .union(NodeMask::of(NodeKind::Expr))
+    }
+
+    fn exit(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        _sink: &mut DiagnosticSink<'_>,
+    ) {
+        if matches!(node, NodeRef::Class(_)) {
+            self.classes.pop();
+        } else if let NodeRef::Expr(expr) = node
+            && matches!(&expr.kind, ExprKind::New { body: Some(_), .. })
+        {
+            self.classes.pop();
+        }
     }
 
     fn enter(
@@ -340,19 +432,112 @@ impl AstRule for SynchronizedOnBoxedPrimitiveRule {
         _context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
+        if let NodeRef::Class(class) = node {
+            let fields = class
+                .members
+                .iter()
+                .filter_map(|member| match member {
+                    Item::Field(field) => Some((field.name.clone(), field_is_boxed(field))),
+                    _ => None,
+                })
+                .collect();
+            self.classes.push(fields);
+            return;
+        }
+        if let NodeRef::Expr(expr) = node
+            && let ExprKind::New {
+                body: Some(items), ..
+            } = &expr.kind
+        {
+            let fields = items
+                .iter()
+                .filter_map(|member| match member {
+                    Item::Field(field) => Some((field.name.clone(), field_is_boxed(field))),
+                    _ => None,
+                })
+                .collect();
+            self.classes.push(fields);
+            return;
+        }
         let NodeRef::Stmt(Stmt::Synchronized(sync)) = node else {
             return;
         };
-        if !matches!(
-            &unparen(&sync.expression).kind,
-            ExprKind::Literal(groovylint_syntax::ast::Literal::Number(_))
-        ) {
+        let ExprKind::Variable(name) = &unparen(&sync.expression).kind else {
             return;
+        };
+        if self
+            .classes
+            .iter()
+            .rev()
+            .find_map(|fields| fields.get(name))
+            .copied()
+            == Some(true)
+        {
+            sink.report(
+                sync.span,
+                "Synchronizing on a boxed primitive can share a lock with unrelated code",
+            );
         }
-        sink.report(
-            sync.span,
-            "Synchronizing on a boxed primitive can share a lock with unrelated code",
-        );
+    }
+}
+
+fn field_is_boxed(field: &groovylint_syntax::ast::FieldDecl) -> bool {
+    if let Some(type_name) = &field.type_name
+        && matches!(
+            simple_name(type_name),
+            "Byte"
+                | "Short"
+                | "Double"
+                | "Integer"
+                | "Long"
+                | "Float"
+                | "Character"
+                | "Boolean"
+                | "byte"
+                | "short"
+                | "double"
+                | "int"
+                | "long"
+                | "float"
+                | "char"
+                | "boolean"
+        )
+    {
+        return true;
+    }
+    field.init.as_ref().is_some_and(init_is_boxed)
+}
+
+fn init_is_boxed(expr: &Expr) -> bool {
+    match &unparen(expr).kind {
+        ExprKind::Literal(
+            groovylint_syntax::ast::Literal::Number(_)
+            | groovylint_syntax::ast::Literal::Boolean(_),
+        ) => true,
+        ExprKind::New { type_name, .. } => matches!(
+            simple_name(type_name),
+            "Byte" | "Short" | "Double" | "Integer" | "Long" | "Float" | "Character" | "Boolean"
+        ),
+        ExprKind::Cast { type_name, .. } => matches!(
+            simple_name(type_name),
+            "Byte"
+                | "Short"
+                | "Double"
+                | "Integer"
+                | "Long"
+                | "Float"
+                | "Character"
+                | "Boolean"
+                | "byte"
+                | "short"
+                | "double"
+                | "int"
+                | "long"
+                | "float"
+                | "char"
+                | "boolean"
+        ),
+        _ => false,
     }
 }
 
@@ -536,13 +721,36 @@ static_field_type_rule!(
     "Database connections should not be used as static fields",
     "Flags static `Connection` fields."
 );
-static_field_type_rule!(
-    ThreadGroupRule,
-    "ThreadGroup",
-    ["ThreadGroup"],
-    "Avoid using ThreadGroup",
-    "Flags `ThreadGroup` fields."
-);
+/// Flags `new ThreadGroup(...)` and zero-argument `getThreadGroup()`.
+pub struct ThreadGroupRule;
+
+impl Rule for ThreadGroupRule {}
+
+impl AstRule for ThreadGroupRule {
+    fn interests(&self) -> NodeMask {
+        NodeMask::of(NodeKind::Expr)
+    }
+
+    fn enter(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        sink: &mut DiagnosticSink<'_>,
+    ) {
+        let NodeRef::Expr(expr) = node else {
+            return;
+        };
+        match &expr.kind {
+            ExprKind::New { type_name, .. } if simple_name(type_name) == "ThreadGroup" => {
+                sink.report(expr.span, "Avoid using java.lang.ThreadGroup; it is unsafe");
+            }
+            ExprKind::Call { name, args, .. } if name == "getThreadGroup" && args.is_empty() => {
+                sink.report(expr.span, "Avoid using java.lang.ThreadGroup; it is unsafe");
+            }
+            _ => {}
+        }
+    }
+}
 
 /// Flags non-final `ThreadLocal` fields.
 pub struct ThreadLocalNotStaticFinalRule;
@@ -1435,7 +1643,7 @@ pub fn concurrency_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "SynchronizedOnBoxedPrimitive concurrency rule.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(SynchronizedOnBoxedPrimitiveRule)),
+            || RuleInstanceImpl::Ast(Box::new(SynchronizedOnBoxedPrimitiveRule::default())),
         ),
         descriptor(
             RuleMeta::new(
@@ -1465,7 +1673,7 @@ pub fn concurrency_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "SynchronizedOnString concurrency rule.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(SynchronizedOnStringRule)),
+            || RuleInstanceImpl::Ast(Box::new(SynchronizedOnStringRule::default())),
         ),
         descriptor(
             RuleMeta::new(
