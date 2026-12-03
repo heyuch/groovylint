@@ -432,19 +432,18 @@ fn closes_right_after(context: &FileContext<'_>, from: usize) -> bool {
 }
 
 fn ends_with_comma(text: &str, from: usize, to: usize) -> bool {
+    if text
+        .get(..from)
+        .is_some_and(|prefix| prefix.trim_end().ends_with(','))
+    {
+        return true;
+    }
     let Some(tail) = text.get(from..to) else {
         return false;
     };
-    let chars = tail.chars().rev();
-    for ch in chars {
-        match ch {
-            ',' => return true,
-            ']' | '}' => return false,
-            ch if ch.is_whitespace() => {}
-            _ => return false,
-        }
-    }
-    false
+    let tail = tail.trim_end();
+    let tail = tail.trim_end_matches([']', '}']).trim_end();
+    tail.ends_with(',')
 }
 
 /// Descriptors for the additional convention rules.

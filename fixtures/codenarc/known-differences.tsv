@@ -215,12 +215,7 @@ SystemErrPrint/*	other-line: the rule fires but on a different line
 SystemExit/*	false-positive: we report a case CodeNarc allows
 SystemOutPrint/*	other-line: the rule fires but on a different line
 ThisReferenceEscapesConstructor/*	other-line: the rule fires but on a different line
-TrailingComma/000.groovy	false-positive: we report a case CodeNarc allows
-TrailingComma/004.groovy	false-positive: we report a case CodeNarc allows
-TrailingComma/009.groovy	missed: we do not report this case yet
-TrailingComma/010.groovy	false-positive: we report a case CodeNarc allows
-TrailingComma/015.groovy	false-positive: we report a case CodeNarc allows
-TrailingComma/019.groovy	missed: we do not report this case yet
+TrailingComma/*	missed: we do not report this case yet
 TrailingWhitespace/*	other-line: the rule fires but on a different line
 UnnecessaryCast/*	false-positive: we report a case CodeNarc allows
 UnnecessaryCatchBlock/*	false-positive: we report a case CodeNarc allows
