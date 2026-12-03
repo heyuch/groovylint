@@ -26,6 +26,7 @@ because = "business roots share the same child shape"
   target  = "api"
   required = true
   max     = 1
+  because = "api may use application and shared models"
   depends = ["self.application", "self.shared", "peer.shared"]
 
   [[structure.group.role]]

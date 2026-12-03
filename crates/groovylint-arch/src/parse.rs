@@ -366,6 +366,10 @@ fn parse_structure_role(value: Value, path: &str) -> Result<StructureRole> {
         .map(|value| parse_role_refs(value, &format!("{path}.depends")))
         .transpose()?
         .unwrap_or_default();
+    let because = reader
+        .take("because")
+        .map(|value| as_string(value, &format!("{path}.because")))
+        .transpose()?;
     reader.finish()?;
     Ok(StructureRole {
         id,
@@ -373,6 +377,7 @@ fn parse_structure_role(value: Value, path: &str) -> Result<StructureRole> {
         required,
         max,
         depends,
+        because,
     })
 }
 

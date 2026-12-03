@@ -805,6 +805,7 @@ because = "02 §2 一个业务模块由 api/application/domain/infra/shared 组�
   target   = "api"
   required = true
   max      = 1
+  because  = "api orchestrates application; cross-module access is shared only"
   depends  = ["self.application", "self.shared", "peer.shared"]
 
   [[structure.group.role]]
@@ -849,6 +850,9 @@ because = "02 §2 一个业务模块由 api/application/domain/infra/shared 组�
 - The target is **scoped to the instance's children** during binding: `*-api` can match
   `policy-api` and `claim-api` globally, but the `api` role of the `policy` instance only
   binds `policy-api`.
+- `because` on a role explains why that role's `depends` list is shaped this way. It is
+  used as the help text for a dependency violation whose source role is this role; the
+  group-level `because` remains the fallback for group-shape findings.
 - `depends` is an **allow list of role references**, not arbitrary module patterns.
 
 ### 11.3 Role references

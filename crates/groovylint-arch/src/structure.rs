@@ -197,14 +197,22 @@ impl<'a> Binder<'a> {
                     target_owner.group,
                     target_owner.role
                 ),
-                help: self
-                    .config
-                    .structures
-                    .iter()
-                    .find(|group| group.id == source_owner.group)
-                    .and_then(|group| group.because.clone()),
+                help: self.role_because(source_owner).or_else(|| {
+                    self.config
+                        .structures
+                        .iter()
+                        .find(|group| group.id == source_owner.group)
+                        .and_then(|group| group.because.clone())
+                }),
             });
         }
+    }
+
+    fn role_because(&self, owner: &RoleOwner) -> Option<String> {
+        self.groups
+            .get(&owner.group)
+            .and_then(|group| group.roles.get(&owner.role))
+            .and_then(|role| role.because.clone())
     }
 
     fn allowed(&self, source: &RoleOwner, target: &RoleOwner) -> bool {

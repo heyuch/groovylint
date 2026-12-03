@@ -407,6 +407,7 @@ pub struct StructureRole {
     pub required: bool,
     pub max: usize,
     pub depends: Vec<RoleRef>,
+    pub because: Option<String>,
 }
 
 /// A repeated module structure (a group template).

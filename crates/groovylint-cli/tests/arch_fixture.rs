@@ -30,4 +30,8 @@ fn real_groovy_monorepo_reports_only_cross_business_domain_dependency() {
             .as_str()
             .is_some_and(|message| message.contains("claim.domain.Claim"))
     );
+    assert_eq!(
+        json["files"][0]["diagnostics"][0]["help"],
+        "api may use its own application/shared and peer shared models"
+    );
 }

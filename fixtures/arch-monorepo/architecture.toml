@@ -18,6 +18,7 @@ because = "a business root has api/application/domain/infra/shared children"
   target   = "api"
   required = true
   max      = 1
+  because  = "api may use its own application/shared and peer shared models"
   depends  = ["self.application", "self.shared", "peer.shared"]
 
   [[structure.group.role]]
