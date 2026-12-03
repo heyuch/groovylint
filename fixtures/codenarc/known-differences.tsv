@@ -145,11 +145,7 @@ Indentation/051.groovy	false-positive: we report a case CodeNarc allows
 Indentation/052.groovy	ours-parser: our parser rejects this syntax
 InsecureRandom/*	missed: we do not report this case yet
 InterfaceName/*	false-positive: we report a case CodeNarc allows
-JUnitLostTest/000.groovy	false-positive: we report a case CodeNarc allows
-JUnitLostTest/006.groovy	missed: we do not report this case yet
 JUnitPublicProperty/*	false-positive: we report a case CodeNarc allows
-JUnitTestMethodWithoutAssert/*	false-positive: we report a case CodeNarc allows
-JUnitUnnecessaryThrowsException/*	false-positive: we report a case CodeNarc allows
 JavaIoPackageAccess/000.groovy	false-positive: we report a case CodeNarc allows
 JavaIoPackageAccess/005.groovy	missed: we do not report this case yet
 JavadocEmptyAuthorTag/*	false-positive: we report a case CodeNarc allows

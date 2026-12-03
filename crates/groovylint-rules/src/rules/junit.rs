@@ -470,7 +470,7 @@ impl AstRule for JUnitLostTestRule {
         }
         let imports_junit = script.imports.iter().any(|import| {
             let path = import.path.trim_end_matches(".*");
-            path.starts_with("org.junit.")
+            path == "org.junit" || path.starts_with("org.junit.")
         });
         if !imports_junit {
             return;
@@ -478,6 +478,8 @@ impl AstRule for JUnitLostTestRule {
         visit_methods(script, |method| {
             if !method.is_static
                 && !method.is_abstract
+                && !method.is_private
+                && !method.is_protected
                 && method.return_type.as_deref() == Some("void")
                 && method.params.is_empty()
                 && method.name.starts_with("test")
@@ -652,6 +654,9 @@ impl AstRule for JUnitPublicNonTestMethodRule {
 
 fn is_test_method(method: &MethodDecl) -> bool {
     method.params.is_empty()
+        && !method.is_private
+        && !method.is_protected
+        && method.return_type.as_deref() == Some("void")
         && (has_annotation(&method.annotations, "Test")
             || has_annotation(&method.annotations, "ParameterizedTest")
             || method.name.starts_with("test")
@@ -835,6 +840,15 @@ impl AstRule for JUnitTestMethodWithoutAssertRule {
         if !is_test_method(method) {
             return;
         }
+        if method.annotation_details.iter().any(|annotation| {
+            simple_name(&annotation.name) == "Test"
+                && annotation
+                    .raw_arguments
+                    .as_deref()
+                    .is_some_and(|args| !args.trim().is_empty())
+        }) {
+            return;
+        }
         if has_test_assertion(method) {
             return;
         }
@@ -998,7 +1012,13 @@ impl AstRule for JUnitUnnecessaryThrowsExceptionRule {
         let NodeRef::Method(method) = node else {
             return;
         };
-        if method.throws.is_empty() || method.is_static || !method.params.is_empty() {
+        if method.throws.is_empty()
+            || method.is_static
+            || method.is_private
+            || method.is_protected
+            || !method.params.is_empty()
+            || method.return_type.as_deref() != Some("void")
+        {
             return;
         }
         let junit4 = [
