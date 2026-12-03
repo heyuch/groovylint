@@ -251,8 +251,6 @@ TrailingComma/010.groovy	false-positive: we report a case CodeNarc allows
 TrailingComma/015.groovy	false-positive: we report a case CodeNarc allows
 TrailingComma/019.groovy	missed: we do not report this case yet
 TrailingWhitespace/*	other-line: the rule fires but on a different line
-UnnecessaryBigIntegerInstantiation/*	false-positive: we report a case CodeNarc allows
-UnnecessaryBooleanInstantiation/*	missed: we do not report this case yet
 UnnecessaryCast/*	false-positive: we report a case CodeNarc allows
 UnnecessaryCatchBlock/*	false-positive: we report a case CodeNarc allows
 UnnecessaryCollectCall/*	false-positive: we report a case CodeNarc allows
@@ -267,26 +265,19 @@ UnnecessaryDefInVariableDeclaration/010.groovy	ours-parser: our parser rejects t
 UnnecessaryDefInVariableDeclaration/011.groovy	ours-parser: our parser rejects this syntax
 UnnecessaryDefInVariableDeclaration/013.groovy	ours-parser: our parser rejects this syntax
 UnnecessaryDefInVariableDeclaration/014.groovy	missed: we do not report this case yet
-UnnecessaryDoubleInstantiation/*	false-positive: we report a case CodeNarc allows
 UnnecessaryFinalOnPrivateMethod/*	missed: we do not report this case yet
-UnnecessaryFloatInstantiation/*	false-positive: we report a case CodeNarc allows
 UnnecessaryIfStatement/*	missed: we do not report this case yet
 UnnecessaryInstanceOfCheck/*	ours-parser: our parser rejects this syntax
-UnnecessaryInstantiationToGetClass/*	false-positive: we report a case CodeNarc allows
-UnnecessaryIntegerInstantiation/*	false-positive: we report a case CodeNarc allows
-UnnecessaryLongInstantiation/*	false-positive: we report a case CodeNarc allows
 UnnecessaryNullCheck/000.groovy	false-positive: we report a case CodeNarc allows
 UnnecessaryNullCheck/009.groovy	missed: we do not report this case yet
 UnnecessaryNullCheck/010.groovy	missed: we do not report this case yet
 UnnecessaryNullCheckBeforeInstanceOf/*	missed: we do not report this case yet
 UnnecessaryObjectReferences/*	missed: we do not report this case yet
-UnnecessaryOverridingMethod/*	missed: we do not report this case yet
 UnnecessaryPackageReference/000.groovy	false-positive: we report a case CodeNarc allows
 UnnecessaryPackageReference/002.groovy	other-line: the rule fires but on a different line
 UnnecessaryPackageReference/011.groovy	false-positive: we report a case CodeNarc allows
 UnnecessaryPackageReference/016.groovy	missed: we do not report this case yet
 UnnecessaryParenthesesForMethodCallWithClosure/*	missed: we do not report this case yet
-UnnecessaryReturnKeyword/*	false-positive: we report a case CodeNarc allows
 UnnecessarySafeNavigationOperator/001.groovy	other-line: the rule fires but on a different line
 UnnecessarySafeNavigationOperator/002.groovy	other-line: the rule fires but on a different line
 UnnecessarySafeNavigationOperator/003.groovy	ours-parser: our parser rejects this syntax

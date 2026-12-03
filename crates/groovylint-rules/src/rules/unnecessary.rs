@@ -269,6 +269,9 @@ fn check_instantiation(
             return;
         }
     } else {
+        if args.len() != 1 {
+            return;
+        }
         let Some(argument) = args.first() else {
             return;
         };
@@ -308,11 +311,48 @@ instantiation_rule!(
     "BigInteger",
     "It is unnecessary to instantiate BigInteger objects. Use a literal with the G suffix instead"
 );
-instantiation_rule!(
-    UnnecessaryBooleanInstantiationRule,
-    "Boolean",
-    "Use Boolean.valueOf() or Boolean.TRUE/Boolean.FALSE instead of the constructor"
-);
+impl AstRule for UnnecessaryBooleanInstantiationRule {
+    fn interests(&self) -> NodeMask {
+        NodeMask::of(NodeKind::Expr)
+    }
+
+    fn enter(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        sink: &mut DiagnosticSink<'_>,
+    ) {
+        let NodeRef::Expr(expr) = node else {
+            return;
+        };
+        if let ExprKind::Call {
+            receiver: Some(receiver),
+            name,
+            args,
+            ..
+        } = &expr.kind
+            && name == "valueOf"
+            && variable_name(receiver) == Some("Boolean")
+            && args.len() == 1
+            && matches!(
+                &unparen(&args[0]).kind,
+                ExprKind::Literal(Literal::Boolean(_))
+            )
+        {
+            sink.report(
+                expr.span,
+                "Use Boolean.TRUE/Boolean.FALSE instead of Boolean.valueOf() with a literal",
+            );
+            return;
+        }
+        check_instantiation(
+            node,
+            sink,
+            "Boolean",
+            "Use Boolean.valueOf() or Boolean.TRUE/Boolean.FALSE instead of the constructor",
+        );
+    }
+}
 instantiation_rule!(
     UnnecessaryDoubleInstantiationRule,
     "Double",
@@ -1048,12 +1088,16 @@ impl AstRule for UnnecessaryInstantiationToGetClassRule {
         let ExprKind::Call {
             receiver: Some(receiver),
             name,
+            args,
             ..
         } = &expr.kind
         else {
             return;
         };
-        if name != "getClass" || !matches!(unparen(receiver).kind, ExprKind::New { .. }) {
+        if name != "getClass"
+            || !args.is_empty()
+            || !matches!(unparen(receiver).kind, ExprKind::New { .. })
+        {
             return;
         }
         sink.report(
@@ -1601,11 +1645,13 @@ impl AstRule for UnnecessaryOverridingMethodRule {
         if body.statements.len() != 1 {
             return;
         }
-        let Stmt::Return(return_stmt) = &body.statements[0] else {
-            return;
-        };
-        let Some(value) = &return_stmt.value else {
-            return;
+        let value = match &body.statements[0] {
+            Stmt::Return(return_stmt) => match return_stmt.value.as_ref() {
+                Some(value) => value,
+                None => return,
+            },
+            Stmt::Expr(expr) => expr,
+            _ => return,
         };
         let ExprKind::Call {
             receiver: Some(receiver),
@@ -2140,7 +2186,11 @@ impl AstRule for UnnecessaryReturnKeywordRule {
         let Some(Stmt::Return(ret)) = block.statements.last() else {
             return;
         };
-        if ret.value.is_some() {
+        if ret
+            .value
+            .as_ref()
+            .is_some_and(|value| !matches!(value.kind, ExprKind::Closure { .. }))
+        {
             sink.report(
                 ret.span,
                 "The return keyword is not needed and can be removed",
