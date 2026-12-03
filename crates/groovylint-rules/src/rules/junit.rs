@@ -10,7 +10,8 @@ use groovylint_syntax::ast::{
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
 use crate::rule::{
-    AstRule, Category, DiagnosticSink, FileContext, NodeKind, NodeMask, NodeRef, Rule, RuleMeta,
+    AstRule, Category, DiagnosticSink, FileContext, FileRule, NodeKind, NodeMask, NodeRef, Rule,
+    RuleMeta,
 };
 use crate::rules::util::{
     ClassStack, expr_text, has_annotation, is_constant, is_test_file, string_literal, unparen,
@@ -670,33 +671,50 @@ pub struct JUnitPublicPropertyRule;
 
 impl Rule for JUnitPublicPropertyRule {}
 
-impl AstRule for JUnitPublicPropertyRule {
-    fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Field)
-    }
-
-    fn enter(
-        &mut self,
-        node: NodeRef<'_>,
-        context: &FileContext<'_>,
-        sink: &mut DiagnosticSink<'_>,
-    ) {
+#[allow(clippy::items_after_statements)]
+impl FileRule for JUnitPublicPropertyRule {
+    fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
         if !is_test_source(context) {
             return;
         }
-        let NodeRef::Field(field) = node else {
-            return;
-        };
-        if field.is_private || field.is_public || field.is_protected {
-            return;
+        struct Visitor<'a, 'b> {
+            sink: &'a mut DiagnosticSink<'b>,
         }
-        sink.report(
-            field.span,
-            format!(
-                "The test class contains a public property {}. There is usually no reason to have a public property (even a constant) on a test class.",
-                field.name
-            ),
-        );
+        impl crate::traverse::AstVisitor for Visitor<'_, '_> {
+            fn enter(&mut self, node: NodeRef<'_>) {
+                let NodeRef::Class(class) = node else {
+                    return;
+                };
+                let is_test_class = class.annotations.iter().any(|name| name == "Test")
+                    || class
+                        .extends
+                        .as_deref()
+                        .is_some_and(|name| name.ends_with("TestCase"))
+                    || class.members.iter().any(|member| {
+                        matches!(member, Item::Method(method) if method.name.starts_with("test") || method.annotations.iter().any(|name| name == "Test"))
+                    });
+                if !is_test_class {
+                    return;
+                }
+                for member in &class.members {
+                    let Item::Field(field) = member else {
+                        continue;
+                    };
+                    if field.is_private || field.is_public || field.is_protected {
+                        continue;
+                    }
+                    self.sink.report(
+                        field.span,
+                        format!(
+                            "The test class contains a public property {}. There is usually no reason to have a public property (even a constant) on a test class.",
+                            field.name
+                        ),
+                    );
+                }
+            }
+            fn exit(&mut self, _node: NodeRef<'_>) {}
+        }
+        crate::traverse::walk_script(context.script, &mut Visitor { sink });
     }
 }
 
@@ -1088,39 +1106,94 @@ impl AstRule for UnnecessaryFailRule {
 }
 
 /// Flags `assertEquals` calls that compare against a `true`/`false` literal.
-pub struct UseAssertTrueInsteadOfAssertEqualsRule;
+#[derive(Default)]
+pub struct UseAssertTrueInsteadOfAssertEqualsRule {
+    check_assert_statements: bool,
+}
 
-impl Rule for UseAssertTrueInsteadOfAssertEqualsRule {}
-
-impl AstRule for UseAssertTrueInsteadOfAssertEqualsRule {
-    fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Expr)
+impl Rule for UseAssertTrueInsteadOfAssertEqualsRule {
+    fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
+        self.check_assert_statements = properties
+            .get("checkAssertStatements")
+            .is_some_and(|value| value == "true");
+        Ok(())
     }
+}
 
-    fn enter(
-        &mut self,
-        node: NodeRef<'_>,
-        context: &FileContext<'_>,
-        sink: &mut DiagnosticSink<'_>,
-    ) {
+#[allow(clippy::items_after_statements)]
+impl FileRule for UseAssertTrueInsteadOfAssertEqualsRule {
+    fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
         if !is_test_source(context) {
             return;
         }
-        let NodeRef::Expr(expr) = node else {
-            return;
-        };
-        let Some((_, args)) = is_assert_call(expr, &["assertEquals"], &[2, 3]) else {
-            return;
-        };
-        let has_boolean = args.iter().any(|arg| bool_literal(arg).is_some());
-        if !has_boolean {
-            return;
+        struct Visitor<'a, 'b> {
+            context: &'a FileContext<'a>,
+            sink: &'a mut DiagnosticSink<'b>,
+            check_assert_statements: bool,
         }
-        sink.report(
-            expr.span,
-            "assertEquals can be simplified using assertTrue or assertFalse",
+        impl crate::traverse::AstVisitor for Visitor<'_, '_> {
+            fn enter(&mut self, node: NodeRef<'_>) {
+                match node {
+                    NodeRef::Expr(expr) => check_assert_equals_expr(expr, self.context, self.sink),
+                    NodeRef::Stmt(Stmt::Assert(assert_stmt)) if self.check_assert_statements => {
+                        check_assert_statement(assert_stmt, self.context, self.sink);
+                    }
+                    _ => {}
+                }
+            }
+            fn exit(&mut self, _node: NodeRef<'_>) {}
+        }
+        crate::traverse::walk_script(
+            context.script,
+            &mut Visitor {
+                context,
+                sink,
+                check_assert_statements: self.check_assert_statements,
+            },
         );
     }
+}
+
+fn check_assert_equals_expr(
+    expr: &Expr,
+    _context: &FileContext<'_>,
+    sink: &mut DiagnosticSink<'_>,
+) {
+    let Some((_, args)) = is_assert_call(expr, &["assertEquals"], &[2, 3]) else {
+        return;
+    };
+    let has_boolean = args.iter().any(|arg| bool_literal(arg).is_some());
+    if !has_boolean {
+        return;
+    }
+    sink.report(
+        expr.span,
+        "assertEquals can be simplified using assertTrue or assertFalse",
+    );
+}
+
+fn check_assert_statement(
+    assert_stmt: &groovylint_syntax::ast::AssertStmt,
+    context: &FileContext<'_>,
+    sink: &mut DiagnosticSink<'_>,
+) {
+    let ExprKind::Binary {
+        op: BinaryOp::Eq | BinaryOp::NotEq,
+        left,
+        right,
+    } = &unparen(&assert_stmt.condition).kind
+    else {
+        return;
+    };
+    let bools = (bool_literal(left).is_some(), bool_literal(right).is_some());
+    if bools != (true, false) && bools != (false, true) {
+        return;
+    }
+    let text = expr_text(&assert_stmt.condition, context.source.text());
+    sink.report(
+        assert_stmt.span,
+        format!("assert {text} can be simplified using assertTrue or assertFalse"),
+    );
 }
 
 /// Flags `assertTrue`/`assertFalse` with a negation.
@@ -1428,7 +1501,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Warning,
                 "Test classes should not declare public properties.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(JUnitPublicPropertyRule)),
+            || RuleInstanceImpl::File(Box::new(JUnitPublicPropertyRule)),
         ),
         descriptor(
             RuleMeta::new(
@@ -1558,7 +1631,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "assertEquals against a boolean should be assertTrue or assertFalse.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(UseAssertTrueInsteadOfAssertEqualsRule)),
+            || RuleInstanceImpl::File(Box::new(UseAssertTrueInsteadOfAssertEqualsRule::default())),
         ),
         descriptor(
             RuleMeta::new(

@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2539 matching CodeNarc
- 277 known differences
+2542 matching CodeNarc
+ 274 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -268,6 +268,9 @@ Phase 2, semantic/type:
 - JUnit assert simplification now only reports real `==`/`!=` assertions:
   `assertTrue(a == b)` and `assertFalse(a != b)`, and `assertTrue(x.is(y))`
   only with exactly one argument. Four cases pass.
+- JUnit `assert ... : message` checking now honors
+  `checkAssertStatements=true`; `JUnitPublicProperty` only treats classes with
+  test methods / `@Test` / `TestCase` as test classes. Three more cases pass.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -279,7 +282,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2539 matching
- 277 known differences
+2542 matching
+ 274 known differences
   55 parser-blocked
 ```

@@ -127,7 +127,6 @@ Indentation/051.groovy	false-positive: we report a case CodeNarc allows
 Indentation/052.groovy	ours-parser: our parser rejects this syntax
 InsecureRandom/*	missed: we do not report this case yet
 InterfaceName/*	false-positive: we report a case CodeNarc allows
-JUnitPublicProperty/*	false-positive: we report a case CodeNarc allows
 JavaIoPackageAccess/000.groovy	false-positive: we report a case CodeNarc allows
 JavaIoPackageAccess/005.groovy	missed: we do not report this case yet
 JavadocEmptyAuthorTag/*	false-positive: we report a case CodeNarc allows
@@ -240,7 +239,6 @@ UnnecessaryToString/002.groovy	other-line: the rule fires but on a different lin
 UnnecessaryToString/003.groovy	missed: we do not report this case yet
 UnsafeArrayDeclaration/*	missed: we do not report this case yet
 UnsafeImplementationAsMap/*	false-positive: we report a case CodeNarc allows
-UseAssertTrueInsteadOfAssertEquals/*	missed: we do not report this case yet
 UseCollectNested/*	missed: we do not report this case yet
 VariableName/*	ours-parser: our parser rejects this syntax
 VariableTypeRequired/*	other-line: the rule fires but on a different line
