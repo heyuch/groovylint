@@ -18,6 +18,7 @@ pub struct StaticCallRule {
     type_names: &'static [&'static str],
     method: &'static str,
     message: &'static str,
+    arg_count: Option<usize>,
 }
 
 impl Rule for StaticCallRule {}
@@ -39,12 +40,13 @@ impl AstRule for StaticCallRule {
         let ExprKind::Call {
             receiver: Some(receiver),
             name,
+            args,
             ..
         } = &expr.kind
         else {
             return;
         };
-        if name != self.method {
+        if name != self.method || self.arg_count.is_some_and(|count| count != args.len()) {
             return;
         }
         let ExprKind::Variable(owner) = &receiver.kind else {
@@ -222,7 +224,7 @@ impl FileRule for FinalizeRule {
                 if method.name != "finalize" {
                     continue;
                 }
-                if self.require_not_private && !method.is_private {
+                if self.require_not_private && method.params.is_empty() && !method.is_protected {
                     sink.report(
                         method.span,
                         format!(
@@ -340,21 +342,32 @@ impl AstRule for JavaIoPackageAccessRule {
             return;
         };
         match &expr.kind {
-            ExprKind::New { type_name, .. } => {
+            ExprKind::New {
+                type_name, args, ..
+            } => {
                 let name = simple_name(type_name);
-                if matches!(
-                    name,
-                    "File" | "FileOutputStream" | "FileReader" | "RandomAccessFile"
-                ) {
+                let arity_matches = if name == "RandomAccessFile" {
+                    args.len() == 2
+                } else {
+                    args.len() == 1 || args.len() == 2
+                };
+                if arity_matches
+                    && matches!(
+                        name,
+                        "File" | "FileOutputStream" | "FileReader" | "RandomAccessFile"
+                    )
+                {
                     sink.report(
                         expr.span,
                         format!("The use of java.io.{name} violates the EJB specification"),
                     );
                 }
             }
-            ExprKind::Property { receiver, name, .. }
-                if name == "FileSystem"
-                    && matches!(&receiver.kind, ExprKind::Variable(variable) if variable == "FileSystem") =>
+            ExprKind::Property { receiver, .. }
+            | ExprKind::Call {
+                receiver: Some(receiver),
+                ..
+            } if matches!(&receiver.kind, ExprKind::Variable(variable) if variable == "FileSystem") =>
             {
                 sink.report(
                     expr.span,
@@ -393,6 +406,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                     type_names: &["System", "java.lang.System"],
                     method: "exit",
                     message: "System.exit() should not be called",
+                    arg_count: Some(1),
                 }))
             },
         ),
@@ -489,6 +503,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                     type_names: &["File", "java.io.File"],
                     method: "createTempFile",
                     message: "File.createTempFile() is insecure",
+                    arg_count: None,
                 }))
             },
         ),

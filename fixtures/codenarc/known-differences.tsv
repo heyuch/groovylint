@@ -104,8 +104,6 @@ Indentation/051.groovy	false-positive: we report a case CodeNarc allows
 Indentation/052.groovy	ours-parser: our parser rejects this syntax
 InsecureRandom/*	missed: we do not report this case yet
 InterfaceName/*	false-positive: we report a case CodeNarc allows
-JavaIoPackageAccess/000.groovy	false-positive: we report a case CodeNarc allows
-JavaIoPackageAccess/005.groovy	missed: we do not report this case yet
 JdbcConnectionReference/*	ours-parser: our parser rejects this syntax
 JdbcResultSetReference/*	ours-parser: our parser rejects this syntax
 LocaleSetDefault/001.groovy	other-line: the rule fires but on a different line
@@ -131,8 +129,6 @@ PackageNameMatchesFilePath/*	false-positive: we report a case CodeNarc allows
 ParameterCount/*	false-positive: we report a case CodeNarc allows
 PropertyName/012.groovy	missed: we do not report this case yet
 PropertyName/018.groovy	false-positive: we report a case CodeNarc allows
-PublicFinalizeMethod/000.groovy	false-positive: we report a case CodeNarc allows
-PublicFinalizeMethod/002.groovy	missed: we do not report this case yet
 PublicMethodsBeforeNonPublicMethods/*	false-positive: we report a case CodeNarc allows
 RequiredRegex/*	missed: we do not report this case yet
 RequiredString/*	missed: we do not report this case yet
@@ -157,7 +153,6 @@ StaticDateFormatField/*	missed: we do not report this case yet
 StaticSimpleDateFormatField/*	missed: we do not report this case yet
 SynchronizedReadObjectMethod/*	missed: we do not report this case yet
 SystemErrPrint/*	other-line: the rule fires but on a different line
-SystemExit/*	false-positive: we report a case CodeNarc allows
 SystemOutPrint/*	other-line: the rule fires but on a different line
 ThisReferenceEscapesConstructor/*	other-line: the rule fires but on a different line
 TrailingComma/*	missed: we do not report this case yet

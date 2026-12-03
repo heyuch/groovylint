@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2599 matching CodeNarc
- 217 known differences
+2604 matching CodeNarc
+ 212 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -316,6 +316,10 @@ Phase 2, semantic/type:
 - JDBC reference rules now resolve imports against `java.sql` / `javax.sql`,
   honor local shadowing imports, and match static-star imports. Three cases
   pass; four remain parser-blocked.
+- Security rules: `JavaIoPackageAccess` uses constructor arity, checks
+  `FileSystem` receivers, and handles `RandomAccessFile`; `PublicFinalizeMethod`
+  requires zero parameters and protected visibility; `System.exit` requires one
+  argument. Five cases pass.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -327,7 +331,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2599 matching
- 217 known differences
+2604 matching
+ 212 known differences
   55 parser-blocked
 ```
