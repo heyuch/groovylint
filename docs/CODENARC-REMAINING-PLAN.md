@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2564 matching CodeNarc
- 252 known differences
+2575 matching CodeNarc
+ 241 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -289,6 +289,10 @@ Phase 2, semantic/type:
   subpackages), exempts `java.lang.Object`, records `instanceof` type
   references, and resolves `import x.*` to the full package. Three cases pass;
   the remaining one is inside a GString interpolation and is parser-blocked.
+- Phase 7 first attempt: Javadoc tag rules now treat the immediately following
+  line as the tag description. Empty/missing tag behavior matches CodeNarc,
+  including a blank `*` line not counting as a description. All 11 empty /
+  missing tag cases pass.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -300,7 +304,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2564 matching
- 252 known differences
+2575 matching
+ 241 known differences
   55 parser-blocked
 ```

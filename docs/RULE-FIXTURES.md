@@ -55,7 +55,7 @@ What the harvester has to undo, because the tests are Groovy rather than plain t
 
 ```
 2959 cases (1565 expected violations, 1394 expected silence) over 398 rules
-2564 match CodeNarc      252 recorded as known differences      143 for rules out of scope
+2575 match CodeNarc      241 recorded as known differences      143 for rules out of scope
 ```
 
 Of the 382 rules this project registers, 378 have fixtures. The 20 corpus rules without
@@ -67,13 +67,13 @@ Known differences, by cause:
 | Cause | Cases | What it means |
 |---|---|---|
 | `missed` | 79 | the rule does not report a case CodeNarc reports |
-| `false-positive` | 83 | the rule reports a case CodeNarc allows |
+| `false-positive` | 72 | the rule reports a case CodeNarc allows |
 | `other-line` | 35 | the rule fires, but points at a different line |
 | `ours-parser` | 55 | the snippet uses syntax our parser rejects |
 
 ### December 2026 triage
 
-The triage reduced the ledger from 609 to 252 cases. Two fixes were in the
+The triage reduced the ledger from 609 to 241 cases. Two fixes were in the
 harvester rather than in rules:
 
 - `assertViolations` argument lists were truncated at 600 characters, so a case
@@ -179,7 +179,7 @@ count, which is a different discussion from correctness.
 subprocess per case. It prints:
 
 ```
-codenarc fixtures: 2564 match, 252 known differences (55 blocked by our parser), 143 for rules out of scope
+codenarc fixtures: 2575 match, 241 known differences (55 blocked by our parser), 143 for rules out of scope
 ```
 
 ## Fixing a difference

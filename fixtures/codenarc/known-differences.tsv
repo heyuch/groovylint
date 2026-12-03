@@ -116,17 +116,6 @@ InsecureRandom/*	missed: we do not report this case yet
 InterfaceName/*	false-positive: we report a case CodeNarc allows
 JavaIoPackageAccess/000.groovy	false-positive: we report a case CodeNarc allows
 JavaIoPackageAccess/005.groovy	missed: we do not report this case yet
-JavadocEmptyAuthorTag/*	false-positive: we report a case CodeNarc allows
-JavadocEmptyExceptionTag/*	false-positive: we report a case CodeNarc allows
-JavadocEmptyParamTag/*	false-positive: we report a case CodeNarc allows
-JavadocEmptyReturnTag/*	false-positive: we report a case CodeNarc allows
-JavadocEmptySeeTag/*	false-positive: we report a case CodeNarc allows
-JavadocEmptySinceTag/*	false-positive: we report a case CodeNarc allows
-JavadocEmptyThrowsTag/*	false-positive: we report a case CodeNarc allows
-JavadocEmptyVersionTag/*	false-positive: we report a case CodeNarc allows
-JavadocMissingExceptionDescription/*	false-positive: we report a case CodeNarc allows
-JavadocMissingParamDescription/*	false-positive: we report a case CodeNarc allows
-JavadocMissingThrowsDescription/*	false-positive: we report a case CodeNarc allows
 JdbcConnectionReference/001.groovy	ours-parser: our parser rejects this syntax
 JdbcConnectionReference/002.groovy	missed: we do not report this case yet
 JdbcConnectionReference/003.groovy	ours-parser: our parser rejects this syntax

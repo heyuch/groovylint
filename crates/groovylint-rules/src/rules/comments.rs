@@ -81,18 +81,61 @@ fn report_at_line(
     sink.report(span, message.to_string());
 }
 
-/// Reports the first javadoc line of a block whose content satisfies `predicate`.
-fn report_first_tag(
+fn tag_continuation(block: &Javadoc, index: usize) -> bool {
+    block
+        .lines
+        .get(index + 1)
+        .is_some_and(|(_, text)| !text.starts_with('@') && !text.trim().is_empty())
+}
+
+fn report_empty_tag(context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>, tag: &str) {
+    for block in javadocs(context) {
+        for (index, (line, text)) in block.lines.iter().enumerate() {
+            if tag_body(text, tag).is_some_and(str::is_empty) && !tag_continuation(&block, index) {
+                report_at_line(
+                    context,
+                    sink,
+                    *line,
+                    &format!("The javadoc {tag} tag is empty"),
+                );
+                break;
+            }
+        }
+    }
+}
+
+fn report_missing_description(
     context: &FileContext<'_>,
     sink: &mut DiagnosticSink<'_>,
-    predicate: impl Fn(&str) -> bool,
-    message: &str,
+    tag: &str,
+    has_argument: bool,
 ) {
     for block in javadocs(context) {
-        let Some((line, _)) = block.lines.iter().find(|(_, text)| predicate(text)) else {
-            continue;
-        };
-        report_at_line(context, sink, *line, message);
+        for (index, (line, text)) in block.lines.iter().enumerate() {
+            let Some(body) = tag_body(text, tag) else {
+                continue;
+            };
+            if body.is_empty() {
+                continue;
+            }
+            let rest = if has_argument {
+                match body.split_once(char::is_whitespace) {
+                    Some((_, rest)) => rest.trim(),
+                    None => "",
+                }
+            } else {
+                body
+            };
+            if rest.is_empty() && !tag_continuation(&block, index) {
+                report_at_line(
+                    context,
+                    sink,
+                    *line,
+                    &format!("The description for the javadoc {tag} tag is missing"),
+                );
+                break;
+            }
+        }
     }
 }
 
@@ -250,12 +293,7 @@ macro_rules! empty_tag_rule {
 
         impl FileRule for $struct_name {
             fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
-                report_first_tag(
-                    context,
-                    sink,
-                    |text| tag_body(text, $tag).is_some_and(|body| body.is_empty()),
-                    concat!("The javadoc ", $tag, " tag is empty"),
-                );
+                report_empty_tag(context, sink, $tag);
             }
         }
     };
@@ -327,30 +365,7 @@ macro_rules! missing_description_rule {
 
         impl FileRule for $struct_name {
             fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
-                report_first_tag(
-                    context,
-                    sink,
-                    |text| {
-                        let Some(body) = tag_body(text, $tag) else {
-                            return false;
-                        };
-                        if body.is_empty() {
-                            return false;
-                        }
-                        // `@param name` and `@throws Type` need an argument before
-                        // the description; `@return` does not.
-                        let rest = if $has_argument {
-                            match body.split_once(char::is_whitespace) {
-                                Some((_, rest)) => rest.trim(),
-                                None => return true,
-                            }
-                        } else {
-                            body
-                        };
-                        rest.is_empty()
-                    },
-                    concat!("The description for the javadoc ", $tag, " tag is missing"),
-                );
+                report_missing_description(context, sink, $tag, $has_argument);
             }
         }
     };
