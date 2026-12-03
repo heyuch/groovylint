@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2607 matching CodeNarc
- 209 known differences
+2608 matching CodeNarc
+ 208 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -324,6 +324,9 @@ Phase 2, semantic/type:
   covers the concrete collection/ map types. `IllegalPackageReference` resolves
   star imports to the imported package and static imports to the owning class
   package. Three cases pass; one is GString/parser-blocked.
+- `PublicMethodsBeforeNonPublicMethods` now parses `ignoreMethodNames`. One case
+  passes; two still report ignored methods, so the property path needs another
+  look before claiming this rule complete.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -335,7 +338,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2607 matching
- 209 known differences
+2608 matching
+ 208 known differences
   55 parser-blocked
 ```

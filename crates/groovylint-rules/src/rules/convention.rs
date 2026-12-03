@@ -816,23 +816,46 @@ impl AstRule for FloatingPointTypeRule {
 }
 
 /// Flags public methods declared after non-public methods.
-pub struct PublicMethodsBeforeNonPublicMethodsRule;
+#[derive(Default)]
+pub struct PublicMethodsBeforeNonPublicMethodsRule {
+    ignored: Vec<String>,
+}
 
-impl Rule for PublicMethodsBeforeNonPublicMethodsRule {}
+impl Rule for PublicMethodsBeforeNonPublicMethodsRule {
+    fn configure(&mut self, properties: &RuleProperties) -> Result<(), String> {
+        self.ignored = properties
+            .get("ignoreMethodNames")
+            .map_or_else(Vec::new, |value| {
+                value
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|part| !part.is_empty())
+                    .map(ToString::to_string)
+                    .collect()
+            });
+        Ok(())
+    }
+}
 
 impl FileRule for PublicMethodsBeforeNonPublicMethodsRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
         for item in &context.script.items {
-            check_public_method_order(item, sink);
+            check_public_method_order(item, &self.ignored, sink);
         }
     }
 }
 
-fn check_public_method_order(item: &Item, sink: &mut DiagnosticSink<'_>) {
+fn check_public_method_order(item: &Item, ignored: &[String], sink: &mut DiagnosticSink<'_>) {
     if let Item::Class(class) = item {
         let mut saw_non_public = false;
         for member in &class.members {
             if let Item::Method(method) = member {
+                if ignored
+                    .iter()
+                    .any(|pattern| crate::rules::types::wildcard_matches(pattern, &method.name))
+                {
+                    continue;
+                }
                 let public = method.is_public || (!method.is_private && !method.is_protected);
                 if public && saw_non_public {
                     sink.report(
@@ -848,7 +871,7 @@ fn check_public_method_order(item: &Item, sink: &mut DiagnosticSink<'_>) {
             }
         }
         for member in &class.members {
-            check_public_method_order(member, sink);
+            check_public_method_order(member, ignored, sink);
         }
     }
 }
@@ -1576,7 +1599,7 @@ pub fn extra_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "Public methods should appear before non-public methods.",
             ),
-            || RuleInstanceImpl::File(Box::new(PublicMethodsBeforeNonPublicMethodsRule)),
+            || RuleInstanceImpl::File(Box::new(PublicMethodsBeforeNonPublicMethodsRule::default())),
         ),
         descriptor(
             RuleMeta::new(
