@@ -141,10 +141,11 @@ pub fn package_matches(type_name: &str, pattern: &str) -> bool {
 /// `org.bad`, because the imported name itself is dropped.
 #[must_use]
 pub fn import_package(path: &str) -> &str {
-    let trimmed = path.trim_end_matches('*');
-    let trimmed = trimmed.trim_end_matches('.');
-    match trimmed.rfind('.') {
-        Some(index) => &trimmed[..index],
+    if path.ends_with('*') {
+        return path.trim_end_matches('*').trim_end_matches('.');
+    }
+    match path.rfind('.') {
+        Some(index) => &path[..index],
         None => "",
     }
 }

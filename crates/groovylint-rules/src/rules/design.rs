@@ -558,13 +558,19 @@ impl AstRule for OptionalCollectionReturnTypeRule {
         let Some(return_type) = &method.return_type else {
             return;
         };
-        if !return_type.starts_with("Optional<") {
+        if return_type != "Optional" && !return_type.starts_with("Optional<") {
             return;
         }
-        if !COLLECTIONS
-            .iter()
-            .any(|collection| return_type.contains(collection))
-        {
+        let arguments = if return_type == "Optional" {
+            method.return_type_arguments.join(",")
+        } else {
+            return_type.clone()
+        };
+        if !COLLECTIONS.iter().any(|collection| {
+            arguments
+                .split(['<', ',', '>', ' '])
+                .any(|part| part == *collection)
+        }) {
             return;
         }
         sink.report(
@@ -582,6 +588,15 @@ const COLLECTIONS: &[&str] = &[
     "ArrayList",
     "HashMap",
     "HashSet",
+    "LinkedHashSet",
+    "TreeSet",
+    "SortedSet",
+    "EnumSet",
+    "LinkedList",
+    "LinkedHashMap",
+    "TreeMap",
+    "SortedMap",
+    "EnumMap",
     "Iterator",
 ];
 

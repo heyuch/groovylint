@@ -209,7 +209,14 @@ impl FileRule for IllegalPackageReferenceRule {
         }
         // The import line is a reference too, and CodeNarc reports it as such.
         for import in &context.script.imports {
-            let package = crate::rules::types::import_package(&import.path);
+            let package = if import.is_static {
+                let trimmed = import.path.trim_end_matches('*').trim_end_matches('.');
+                trimmed
+                    .rsplit_once('.')
+                    .map_or(trimmed, |(package, _)| package)
+            } else {
+                crate::rules::types::import_package(&import.path)
+            };
             for pattern in &self.package_names {
                 if !crate::rules::types::wildcard_matches(package, pattern.trim()) {
                     continue;

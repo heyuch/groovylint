@@ -123,7 +123,6 @@ NoScriptBindings/002.groovy	missed: we do not report this case yet
 NoScriptBindings/003.groovy	ours-parser: our parser rejects this syntax
 NoScriptBindings/005.groovy	missed: we do not report this case yet
 NonFinalSubclassOfSensitiveInterface/*	false-positive: we report a case CodeNarc allows
-OptionalCollectionReturnType/*	missed: we do not report this case yet
 PackageName/*	missed: we do not report this case yet
 PackageNameMatchesFilePath/*	false-positive: we report a case CodeNarc allows
 ParameterCount/*	false-positive: we report a case CodeNarc allows

@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2604 matching CodeNarc
- 212 known differences
+2607 matching CodeNarc
+ 209 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -320,6 +320,10 @@ Phase 2, semantic/type:
   `FileSystem` receivers, and handles `RandomAccessFile`; `PublicFinalizeMethod`
   requires zero parameters and protected visibility; `System.exit` requires one
   argument. Five cases pass.
+- `OptionalCollectionReturnType` now reads generic return-type arguments and
+  covers the concrete collection/ map types. `IllegalPackageReference` resolves
+  star imports to the imported package and static imports to the owning class
+  package. Three cases pass; one is GString/parser-blocked.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -331,7 +335,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2604 matching
- 212 known differences
+2607 matching
+ 209 known differences
   55 parser-blocked
 ```
