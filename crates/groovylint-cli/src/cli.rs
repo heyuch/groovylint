@@ -18,12 +18,77 @@ pub struct Cli {
 /// Top-level commands.
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Run all selected analyzers over one discovery/read/parse pipeline.
+    Analyze(AnalyzeArgs),
     /// Analyze Groovy source files with `CodeNarc` rules.
     Check(CheckArgs),
     /// Run annotation-free nullness analysis.
     Nullcheck(NullcheckArgs),
     /// Run project architecture rules.
     Arch(ArchArgs),
+    /// Manage the debt baseline.
+    Baseline(BaselineArgs),
+}
+
+/// Arguments for `groovylint analyze`.
+#[derive(Debug, Args)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct AnalyzeArgs {
+    /// Files or directories to analyze.
+    #[arg(value_name = "PATH", default_value = ".")]
+    pub paths: Vec<PathBuf>,
+
+    /// `CodeNarc` XML ruleset. Omit to disable lint rules.
+    #[arg(long, value_name = "FILE")]
+    pub rules: Option<PathBuf>,
+
+    /// Architecture TOML configuration. Omit to disable architecture rules.
+    #[arg(long, value_name = "FILE")]
+    pub arch_config: Option<PathBuf>,
+
+    /// Enable annotation-free nullness analysis.
+    #[arg(long)]
+    pub nullcheck: bool,
+
+    /// Nullness reporting mode.
+    #[arg(long, value_enum, default_value_t = NullnessModeArg::Conservative)]
+    pub nullcheck_mode: NullnessModeArg,
+
+    /// Optional TOML contract file for nullness models.
+    #[arg(long, value_name = "FILE")]
+    pub contracts: Option<PathBuf>,
+
+    /// Only analyze classes or packages marked with `@NullMarked`/`@NonNullApi`.
+    #[arg(long)]
+    pub marked_only: bool,
+
+    /// Report non-null fields that constructors never initialize.
+    #[arg(long, value_name = "BOOL", default_value_t = true, action = clap::ArgAction::Set)]
+    pub initialization_check: bool,
+
+    /// Skip every path containing this substring. Repeatable.
+    #[arg(long, value_name = "SUBSTRING")]
+    pub exclude: Vec<String>,
+
+    /// Diagnostic output format.
+    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+    pub format: OutputFormat,
+
+    /// Number of worker threads. Defaults to available parallelism.
+    #[arg(long, value_name = "N")]
+    pub threads: Option<usize>,
+
+    /// Debt baseline file.
+    #[arg(long, value_name = "FILE")]
+    pub baseline: Option<PathBuf>,
+
+    /// Also print findings accepted by the baseline.
+    #[arg(long)]
+    pub show_baselined: bool,
+
+    /// Restrict the analysis to files the branch changed.
+    #[command(flatten)]
+    pub changed: ChangedArgs,
 }
 
 /// Arguments for `groovylint check`.
@@ -50,6 +115,14 @@ pub struct CheckArgs {
     /// Number of worker threads. Defaults to available parallelism.
     #[arg(long, value_name = "N")]
     pub threads: Option<usize>,
+
+    /// Debt baseline file.
+    #[arg(long, value_name = "FILE")]
+    pub baseline: Option<PathBuf>,
+
+    /// Also print findings accepted by the baseline.
+    #[arg(long)]
+    pub show_baselined: bool,
 
     /// Restrict the analysis to files the branch changed.
     #[command(flatten)]
@@ -78,6 +151,14 @@ pub struct ArchArgs {
     /// Number of worker threads. Defaults to available parallelism.
     #[arg(long, value_name = "N")]
     pub threads: Option<usize>,
+
+    /// Debt baseline file.
+    #[arg(long, value_name = "FILE")]
+    pub baseline: Option<PathBuf>,
+
+    /// Also print findings accepted by the baseline.
+    #[arg(long)]
+    pub show_baselined: bool,
 
     /// Restrict the analysis to files the branch changed.
     #[command(flatten)]
@@ -126,6 +207,14 @@ pub struct NullcheckArgs {
     #[arg(long, value_name = "N")]
     pub threads: Option<usize>,
 
+    /// Debt baseline file.
+    #[arg(long, value_name = "FILE")]
+    pub baseline: Option<PathBuf>,
+
+    /// Also print findings accepted by the baseline.
+    #[arg(long)]
+    pub show_baselined: bool,
+
     /// Restrict the analysis to files the branch changed.
     #[command(flatten)]
     pub changed: ChangedArgs,
@@ -140,6 +229,55 @@ pub enum NullnessModeArg {
     Inferred,
     /// Inferred plus definite field-initialisation checks.
     Strict,
+}
+
+/// Arguments for `groovylint baseline`.
+#[derive(Debug, Args)]
+pub struct BaselineArgs {
+    #[command(subcommand)]
+    pub command: BaselineCommand,
+}
+
+/// Baseline management actions.
+#[derive(Debug, Subcommand)]
+pub enum BaselineCommand {
+    /// Create a baseline from the current findings. Fails if the file exists.
+    Init(BaselineInitArgs),
+    /// Remove stale entries and lower counts. Never adds a fingerprint.
+    Update(BaselineUpdateArgs),
+    /// Reject added fingerprints or increased counts relative to a git ref.
+    Verify(BaselineVerifyArgs),
+}
+
+/// Arguments for `groovylint baseline init`.
+#[derive(Debug, Args)]
+pub struct BaselineInitArgs {
+    /// Baseline file to create.
+    #[arg(long, value_name = "FILE")]
+    pub file: PathBuf,
+    #[command(flatten)]
+    pub analysis: AnalyzeArgs,
+}
+
+/// Arguments for `groovylint baseline update`.
+#[derive(Debug, Args)]
+pub struct BaselineUpdateArgs {
+    /// Baseline file to update.
+    #[arg(long, value_name = "FILE")]
+    pub file: PathBuf,
+    #[command(flatten)]
+    pub analysis: AnalyzeArgs,
+}
+
+/// Arguments for `groovylint baseline verify`.
+#[derive(Debug, Args)]
+pub struct BaselineVerifyArgs {
+    /// Baseline file to verify.
+    #[arg(long, value_name = "FILE")]
+    pub file: PathBuf,
+    /// Git ref holding the accepted baseline, for example `origin/main`.
+    #[arg(long, value_name = "REF")]
+    pub against: String,
 }
 
 /// Supported diagnostic output formats.

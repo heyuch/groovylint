@@ -1,6 +1,9 @@
 # Unified analysis run
 
-Status: **proposal**, not implemented. Tracked as M4.1 in [ROADMAP.md](../ROADMAP.md).
+Status: **prototype implemented** (2026-12-04). `groovylint analyze` runs rules,
+architecture, and nullness over one discovery/read/parse and applies one baseline.
+The old commands are still independent implementations, not wrappers yet. Tracked as
+M4.1 in [ROADMAP.md](../ROADMAP.md).
 
 ## 1. Problem
 

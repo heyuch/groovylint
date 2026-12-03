@@ -28,6 +28,7 @@ groovylint-rules = { path = "../groovylint-rules" }
 groovylint-syntax = { path = "../groovylint-syntax" }
 ignore.workspace = true
 rayon.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

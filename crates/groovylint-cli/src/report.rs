@@ -104,6 +104,7 @@ pub fn write_json(reports: &[FileReport], summary: Summary) -> serde_json::Resul
                     let start = report.source.line_col(diagnostic.span.start);
                     let end = report.source.line_col(diagnostic.span.end);
                     json!({
+                        "kind": diagnostic.kind,
                         "rule": diagnostic.rule,
                         "severity": diagnostic.severity.as_str(),
                         "message": diagnostic.message,

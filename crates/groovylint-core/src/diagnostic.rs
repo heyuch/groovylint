@@ -36,6 +36,8 @@ impl fmt::Display for Severity {
 /// A single rule finding.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Diagnostic {
+    /// Analyzer family: `lint`, `arch`, or `null`.
+    pub kind: String,
     /// Stable rule name, for example `EmptyIfStatement`.
     pub rule: String,
     /// Finding severity.
@@ -58,12 +60,20 @@ impl Diagnostic {
         span: Span,
     ) -> Self {
         Self {
+            kind: "lint".to_string(),
             rule: rule.into(),
             severity,
             message: message.into(),
             span,
             help: None,
         }
+    }
+
+    /// Marks which analyzer produced the diagnostic.
+    #[must_use]
+    pub fn with_kind(mut self, kind: impl Into<String>) -> Self {
+        self.kind = kind.into();
+        self
     }
 
     /// Adds a remediation hint.

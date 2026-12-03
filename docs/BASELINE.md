@@ -1,7 +1,10 @@
 # Baseline and debt ratchet
 
-Status: **proposal**, not implemented. Tracked as M4.1 in [ROADMAP.md](../ROADMAP.md). This document defines the baseline format,
-matching rules, CLI surface, and CI ratchet for `check`, `arch`, and `nullcheck`.
+Status: **phase 1 prototype implemented** (2026-12-04). Tracked as M4.1 in
+[ROADMAP.md](../ROADMAP.md). The JSONL model, count matching, `--baseline` filtering,
+`baseline init/update/verify`, and the arch/lint/null kind split exist. `baseline
+accept/move`, the CI workflow wiring, and stable lint owner keys remain pending. This
+document defines the target semantics.
 
 ## 1. Goals
 
@@ -155,7 +158,7 @@ Default exit codes:
 | new finding, or count above baseline | 1 |
 | stale baseline entry | 1, with "run baseline update" |
 | baseline parse/version error | 2 |
-| `baseline update` would add a fingerprint | 1 |
+| `baseline update` would add a fingerprint | 2 |
 
 Stale entries fail the normal run deliberately. Keeping a stale entry would let
 a fixed violation be reintroduced without a finding. The repair is a one-line

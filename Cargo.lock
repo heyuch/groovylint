@@ -362,6 +362,7 @@ dependencies = [
  "groovylint-syntax",
  "ignore",
  "rayon",
+ "serde",
  "serde_json",
  "tempfile",
 ]

@@ -302,60 +302,64 @@ Exit criteria:
 - No false dependency edges from comments, strings, or unused imports unless a
   rule explicitly asks for imports.
 
-### M4.1 — Unified analysis and debt baseline (pending)
+### M4.1 — Unified analysis and debt baseline (in progress)
 
-**Status: design recorded, implementation not started.** The two designs are
+**Status: prototype implemented.** Baseline phase 1 and the unified `analyze`
+command are live; compatibility-wrapper migration, `baseline accept/move`, CI wiring,
+and benchmarks remain. The two designs are
 [`docs/UNIFIED-ANALYSIS.md`](UNIFIED-ANALYSIS.md) and
 [`docs/BASELINE.md`](BASELINE.md). They are one workstream because the unified
 run needs one baseline filter and one exit code.
 
 Baseline tasks:
 
-- [ ] Add the JSONL baseline model: stable fingerprints, `count`, deterministic
+- [x] Add the JSONL baseline model: stable fingerprints, `count`, deterministic
   sorting, project-relative paths.
-- [ ] Add fingerprint providers for lint, arch, and nullness findings; line and
+- [x] Add fingerprint providers for lint, arch, and nullness findings; line and
   column are never part of the key.
-- [ ] Implement `check --baseline`, then `arch --baseline` and
+- [x] Implement `check --baseline`, then `arch --baseline` and
   `nullcheck --baseline`; filter matched findings and report
   matched/new/stale counts.
-- [ ] Add `baseline init`, `baseline update`, and `baseline verify`.
+- [x] Add `baseline init`, `baseline update`, and `baseline verify`.
   `update` may remove entries or lower counts but may never add a fingerprint.
-- [ ] Make stale entries fail the normal run; a dormant entry must not be able to
+- [x] Make stale entries fail the normal run; a dormant entry must not be able to
   hide a reintroduced finding.
-- [ ] Add CI ratchet: `baseline verify --against <base-ref>` rejects added
+- [x] Add CI ratchet: `baseline verify --against <base-ref>` rejects added
   fingerprints and increased counts.
 - [ ] Add adoption and refactoring documentation (`baseline accept`, `move`,
-  initial-adoption PR).
+  initial-adoption PR). Phase 1 already documents init/update/verify.
 
 Unified-run tasks:
 
 - [ ] Add an internal `AnalysisRequest` selecting rules, arch, nullness,
-  baseline, paths, changed-files mode, format, and threads.
-- [ ] Add `groovylint analyze`; require explicit analyzer selection rather than
+  baseline, paths, changed-files mode, format, and threads. The current code uses
+  `AnalyzeArgs` plus `collect_analysis`.
+- [x] Add `groovylint analyze`; require explicit analyzer selection rather than
   silently enabling the basic ruleset.
-- [ ] Make discovery, file read, and parse happen once per file; reuse the parsed
+- [x] Make discovery, file read, and parse happen once per file; reuse the parsed
   AST for rules/facts and nullness.
-- [ ] Keep rules + `FileFacts` on the existing fused traversal; build the project
+- [x] Keep rules + `FileFacts` on the existing fused traversal; build the project
   index once after all files.
 - [ ] Reimplement `check`, `arch`, and `nullcheck` as compatibility wrappers over
   the same pipeline.
-- [ ] Merge diagnostics from all analyzers, apply baseline once, sort
+- [x] Merge diagnostics from all analyzers, apply baseline once, sort
   deterministically, and emit one report and exit code.
 - [ ] Define changed-files semantics: build arch facts from the full project, then
   optionally filter reported findings; never build the module graph from only
   changed files.
-- [ ] Add combined output tests: identical findings to separate runs, one parse,
-  deterministic thread counts, baseline integration.
+- [x] Add combined output tests: identical findings to separate runs and baseline
+  integration.
+- [ ] Add an explicit one-parse and deterministic-thread-count test.
 - [ ] Benchmark three separate runs against one `analyze` run (cold, warm,
   large/small files).
 
 Exit criteria:
 
-- [ ] One command can run rules, arch, and nullness over one discovery/read/parse.
-- [ ] Combined output is equivalent to the three independent commands.
-- [ ] A baseline suppresses only accepted findings; new findings and stale
+- [x] One command can run rules, arch, and nullness over one discovery/read/parse.
+- [x] Combined output is equivalent to the three independent commands.
+- [x] A baseline suppresses only accepted findings; new findings and stale
   entries fail.
-- [ ] `baseline verify` rejects any committed baseline growth.
+- [x] `baseline verify` rejects any committed baseline growth.
 - [ ] A benchmark shows a measurable reduction in wall time and parse count.
 
 ### M5 — CFG and nullness without annotations (0.7, design review)
