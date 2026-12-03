@@ -77,10 +77,6 @@ FileCreateTempFile/*	false-positive: we report a case CodeNarc allows
 FileEndsWithoutNewline/*	false-positive: we report a case CodeNarc allows
 FinalClassWithProtectedMember/*	false-positive: we report a case CodeNarc allows
 GStringExpressionWithinString/*	false-positive: we report a case CodeNarc allows
-GetterMethodCouldBeProperty/001.groovy	false-positive: we report a case CodeNarc allows
-GetterMethodCouldBeProperty/009.groovy	missed: we do not report this case yet
-GetterMethodCouldBeProperty/013.groovy	missed: we do not report this case yet
-GetterMethodCouldBeProperty/014.groovy	other-line: the rule fires but on a different line
 HardCodedWindowsFileSeparator/*	false-positive: we report a case CodeNarc allows
 IfStatementCouldBeTernary/002.groovy	false-positive: we report a case CodeNarc allows
 IfStatementCouldBeTernary/003.groovy	false-positive: we report a case CodeNarc allows

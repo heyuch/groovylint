@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2557 matching CodeNarc
- 259 known differences
+2561 matching CodeNarc
+ 255 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -282,6 +282,9 @@ Phase 2, semantic/type:
   `ignoreMethodsWithAnnotationNames`. Modifier-only class fields that the
   parser leaves as expression statements are handled from source. All 9 cases
   pass.
+- `GetterMethodCouldBeProperty` now follows CodeNarc's public-method rule,
+  supports static getters and static-final field returns, and honors
+  `ignoreMethodsWithOverrideAnnotation`. All 4 cases pass.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -293,7 +296,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2557 matching
- 259 known differences
+2561 matching
+ 255 known differences
   55 parser-blocked
 ```

@@ -606,13 +606,24 @@ impl AstRule for GStringExpressionWithinStringRule {
 }
 
 /// Flags getter-shaped methods that return a constant.
-pub struct GetterMethodCouldBePropertyRule;
+#[derive(Default)]
+pub struct GetterMethodCouldBePropertyRule {
+    ignore_override: bool,
+    static_final_fields: Vec<std::collections::BTreeSet<String>>,
+}
 
-impl Rule for GetterMethodCouldBePropertyRule {}
+impl Rule for GetterMethodCouldBePropertyRule {
+    fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
+        self.ignore_override = properties
+            .get("ignoreMethodsWithOverrideAnnotation")
+            .is_some_and(|value| value == "true");
+        Ok(())
+    }
+}
 
 impl AstRule for GetterMethodCouldBePropertyRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Method)
+        NodeMask::of(NodeKind::Method).union(NodeMask::of(NodeKind::Class))
     }
 
     fn enter(
@@ -621,10 +632,27 @@ impl AstRule for GetterMethodCouldBePropertyRule {
         context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
+        if let NodeRef::Class(class) = node {
+            let fields = class
+                .members
+                .iter()
+                .filter_map(|member| match member {
+                    Item::Field(field) if field.is_static && field.is_final => {
+                        Some(field.name.clone())
+                    }
+                    _ => None,
+                })
+                .collect();
+            self.static_final_fields.push(fields);
+            return;
+        }
         let NodeRef::Method(method) = node else {
             return;
         };
-        if !method_is_getter(method) || method.is_static {
+        if !method_is_getter(method) || method.is_private || method.is_protected {
+            return;
+        }
+        if self.ignore_override && method.annotations.iter().any(|name| name == "Override") {
             return;
         }
         let Some(body) = &method.body else {
@@ -633,7 +661,12 @@ impl AstRule for GetterMethodCouldBePropertyRule {
         let Some(value) = single_return(body) else {
             return;
         };
-        if is_literalish(value) {
+        if is_literalish(value)
+            || self
+                .static_final_fields
+                .last()
+                .is_some_and(|fields| fields.contains(variable_name(value).unwrap_or_default()))
+        {
             let property = getter_property(&method.name);
             sink.report(
                 method.span,
@@ -644,6 +677,17 @@ impl AstRule for GetterMethodCouldBePropertyRule {
             );
         }
         let _ = context;
+    }
+
+    fn exit(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        _sink: &mut DiagnosticSink<'_>,
+    ) {
+        if matches!(node, NodeRef::Class(_)) {
+            self.static_final_fields.pop();
+        }
     }
 }
 
@@ -1218,13 +1262,16 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
         GStringExpressionWithinStringRule,
         "Single-quoted strings cannot interpolate."
     );
-    d!(
-        vec,
-        "GetterMethodCouldBeProperty",
-        "org.codenarc.rule.groovyism.GetterMethodCouldBePropertyRule",
-        GetterMethodCouldBePropertyRule,
-        "Getter methods returning constants can be properties."
-    );
+    vec.push(descriptor(
+        RuleMeta::new(
+            "GetterMethodCouldBeProperty",
+            "org.codenarc.rule.groovyism.GetterMethodCouldBePropertyRule",
+            Category::Groovyism,
+            Severity::Info,
+            "Getter methods returning constants can be properties.",
+        ),
+        || RuleInstanceImpl::Ast(Box::new(GetterMethodCouldBePropertyRule::default())),
+    ));
     d!(
         vec,
         "GroovyLangImmutable",
