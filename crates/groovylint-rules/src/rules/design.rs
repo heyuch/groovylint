@@ -161,7 +161,7 @@ impl AstRule for CloneWithoutCloneableRule {
         let NodeRef::Class(class) = node else {
             return;
         };
-        if implements(class, "Cloneable") {
+        if implements(class, "Cloneable") || extends_cloneable(class) {
             return;
         }
         for method in methods_of(class) {
@@ -169,7 +169,7 @@ impl AstRule for CloneWithoutCloneableRule {
                 continue;
             }
             sink.report(
-                class.span,
+                method.span,
                 "The class defines clone() but does not implement Cloneable",
             );
         }
@@ -182,6 +182,24 @@ fn implements(class: &ClassDecl, name: &str) -> bool {
         .iter()
         .chain(class.extends.iter())
         .any(|implemented| simple_name(implemented) == name)
+}
+fn extends_cloneable(class: &ClassDecl) -> bool {
+    class.extends.as_deref().is_some_and(|parent| {
+        matches!(
+            simple_name(parent),
+            "ArrayList"
+                | "HashMap"
+                | "HashSet"
+                | "Hashtable"
+                | "LinkedList"
+                | "Stack"
+                | "TreeMap"
+                | "TreeSet"
+                | "Vector"
+                | "Date"
+                | "Calendar"
+        )
+    })
 }
 
 /// Flags `Cloneable` classes without a `clone()` method.
@@ -208,7 +226,7 @@ impl AstRule for CloneableWithoutCloneRule {
         }
         if methods_of(class)
             .iter()
-            .any(|method| method.name == "clone")
+            .any(|method| method.name == "clone" && method.params.is_empty())
         {
             return;
         }

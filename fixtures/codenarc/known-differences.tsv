@@ -24,10 +24,6 @@ ClassNameSameAsFilename/*	false-positive: we report a case CodeNarc allows
 ClassNameSameAsSuperclass/*	missed: we do not report this case yet
 ClassSize/*	ours-parser: our parser rejects this syntax
 ClassStartsWithBlankLine/*	missed: we do not report this case yet
-CloneWithoutCloneable/002.groovy	false-positive: we report a case CodeNarc allows
-CloneWithoutCloneable/003.groovy	other-line: the rule fires but on a different line
-CloneWithoutCloneable/004.groovy	other-line: the rule fires but on a different line
-CloneableWithoutClone/*	missed: we do not report this case yet
 ClosureAsLastMethodParameter/012.groovy	missed: we do not report this case yet
 ClosureAsLastMethodParameter/013.groovy	missed: we do not report this case yet
 ClosureAsLastMethodParameter/017.groovy	false-positive: we report a case CodeNarc allows

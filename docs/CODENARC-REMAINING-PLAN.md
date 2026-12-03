@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2589 matching CodeNarc
- 227 known differences
+2593 matching CodeNarc
+ 223 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -306,6 +306,9 @@ Phase 2, semantic/type:
   `allowNonStaticLogger` / `allowProtectedLogger`, and
   `LoggerForDifferentClass` ignores lowercase string logger names. Six cases
   pass.
+- Clone rules: `CloneWithoutCloneable` reports the clone method, skips
+  subclasses of common cloneable JDK types, and `CloneableWithoutClone`
+  requires a no-argument `clone()`. Four cases pass.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -317,7 +320,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2589 matching
- 227 known differences
+2593 matching
+ 223 known differences
   55 parser-blocked
 ```
