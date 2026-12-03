@@ -865,11 +865,11 @@ impl AstRule for UnnecessaryBooleanExpressionRule {
                 op: BinaryOp::And | BinaryOp::Or,
                 left,
                 right,
-            } => is_constant(left) || is_constant(right),
+            } => boolean_constant(left) || boolean_constant(right),
             ExprKind::Unary {
                 op: UnaryOp::Not,
                 operand,
-            } => is_constant(operand),
+            } => boolean_constant(operand),
             _ => false,
         };
         if !redundant {
@@ -877,6 +877,10 @@ impl AstRule for UnnecessaryBooleanExpressionRule {
         }
         sink.report(expr.span, "The boolean expression is unnecessary");
     }
+}
+
+fn boolean_constant(expr: &Expr) -> bool {
+    is_constant(expr) || matches!(&unparen(expr).kind, ExprKind::List(_) | ExprKind::Map(_))
 }
 
 /// Flags `'' + x`.

@@ -216,7 +216,6 @@ RequiredRegex/*	missed: we do not report this case yet
 RequiredString/*	missed: we do not report this case yet
 ReturnNullFromCatchBlock/*	missed: we do not report this case yet
 SerialPersistentFields/*	missed: we do not report this case yet
-SerialVersionUID/*	missed: we do not report this case yet
 SerializableClassMustDefineSerialVersionUID/*	false-positive: we report a case CodeNarc allows
 SpaceAfterClosingBrace/004.groovy	other-line: the rule fires but on a different line
 SpaceAfterClosingBrace/005.groovy	other-line: the rule fires but on a different line
@@ -267,7 +266,6 @@ SystemErrPrint/*	other-line: the rule fires but on a different line
 SystemExit/*	false-positive: we report a case CodeNarc allows
 SystemOutPrint/*	other-line: the rule fires but on a different line
 ThisReferenceEscapesConstructor/*	other-line: the rule fires but on a different line
-ToStringReturnsNull/*	missed: we do not report this case yet
 TrailingComma/000.groovy	false-positive: we report a case CodeNarc allows
 TrailingComma/004.groovy	false-positive: we report a case CodeNarc allows
 TrailingComma/009.groovy	missed: we do not report this case yet
@@ -276,7 +274,6 @@ TrailingComma/015.groovy	false-positive: we report a case CodeNarc allows
 TrailingComma/019.groovy	missed: we do not report this case yet
 TrailingWhitespace/*	other-line: the rule fires but on a different line
 UnnecessaryBigIntegerInstantiation/*	false-positive: we report a case CodeNarc allows
-UnnecessaryBooleanExpression/*	other-line: the rule fires but on a different line
 UnnecessaryBooleanInstantiation/*	missed: we do not report this case yet
 UnnecessaryCast/*	false-positive: we report a case CodeNarc allows
 UnnecessaryCatchBlock/*	false-positive: we report a case CodeNarc allows

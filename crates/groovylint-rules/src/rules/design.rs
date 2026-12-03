@@ -1228,16 +1228,19 @@ impl AstRule for ToStringReturnsNullRule {
         let Some(body) = &method.body else {
             return;
         };
-        for statement in &body.statements {
-            let Stmt::Return(return_stmt) = statement else {
-                continue;
-            };
-            let Some(value) = &return_stmt.value else {
-                continue;
-            };
-            if matches!(unparen(value).kind, ExprKind::Literal(Literal::Null)) {
-                sink.report(return_stmt.span, "toString() should not return null");
+        let nulls = null_returns(body);
+        if !nulls.is_empty() {
+            for span in nulls {
+                sink.report(span, "toString() should not return null");
             }
+            return;
+        }
+        if let Some(Stmt::Expr(expr)) = body.statements.last()
+            && matches!(unparen(expr).kind, ExprKind::Literal(Literal::Null))
+        {
+            sink.report(expr.span, "toString() should not return null");
+        } else if body.statements.is_empty() {
+            sink.report(method.span, "toString() should not return null");
         }
     }
 }

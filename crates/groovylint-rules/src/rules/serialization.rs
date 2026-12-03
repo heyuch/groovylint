@@ -44,9 +44,6 @@ impl Rule for SerialVersionUIDRule {}
 impl FileRule for SerialVersionUIDRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
         for class in top_level_classes(context) {
-            if !is_serializable(class) {
-                continue;
-            }
             for field in fields(class, "serialVersionUID") {
                 if !field.is_private && !field.is_public {
                     sink.report(
@@ -63,7 +60,7 @@ impl FileRule for SerialVersionUIDRule {
                 if !field.is_final {
                     sink.report(field.span, "serialVersionUID found that is not final");
                 }
-                let is_long = matches!(field.type_name.as_deref(), Some("long" | "Long"));
+                let is_long = matches!(field.type_name.as_deref(), Some("long"));
                 if !is_long {
                     sink.report(
                         field.span,
