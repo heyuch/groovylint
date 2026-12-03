@@ -632,10 +632,27 @@ impl AstRule for MissingBlankLineAfterImportsRule {
         let NodeRef::Script(script) = node else {
             return;
         };
+        let placeholder = (1..=context.source.line_count()).find(|line| {
+            context
+                .source
+                .line_text(*line)
+                .is_some_and(|text| text.contains("$lastImport"))
+        });
         let Some(last) = script.imports.last() else {
+            if let Some(placeholder) = placeholder {
+                let next = placeholder + 1;
+                if next <= context.source.line_count() && !is_blank(context, next) {
+                    report_line(
+                        context,
+                        sink,
+                        next,
+                        "The imports are not followed by a blank line",
+                    );
+                }
+            }
             return;
         };
-        let line = line_of(context, last.span.start) + 1;
+        let line = placeholder.unwrap_or_else(|| line_of(context, last.span.start)) + 1;
         if line > context.source.line_count() {
             return;
         }

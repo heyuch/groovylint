@@ -149,9 +149,19 @@ fn tag_body<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
 }
 
 /// Requires a Javadoc comment on the main class of the file.
-pub struct ClassJavadocRule;
+#[derive(Default)]
+pub struct ClassJavadocRule {
+    apply_to_non_main_classes: bool,
+}
 
-impl Rule for ClassJavadocRule {}
+impl Rule for ClassJavadocRule {
+    fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
+        self.apply_to_non_main_classes = properties
+            .get("applyToNonMainClasses")
+            .is_some_and(|value| value == "true");
+        Ok(())
+    }
+}
 
 impl AstRule for ClassJavadocRule {
     fn interests(&self) -> NodeMask {
@@ -174,10 +184,11 @@ impl AstRule for ClassJavadocRule {
         let Some(file_name) = path.rsplit('/').next() else {
             return;
         };
-        let Some(stem) = file_name.strip_suffix(".groovy") else {
+        let lower = file_name.to_ascii_lowercase();
+        let Some(stem) = lower.strip_suffix(".groovy") else {
             return;
         };
-        if stem != class.name {
+        if !self.apply_to_non_main_classes && stem != class.name.to_ascii_lowercase() {
             return;
         }
 
@@ -503,7 +514,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Warning,
                 "The main class of a file should have a Javadoc comment.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(ClassJavadocRule)),
+            || RuleInstanceImpl::Ast(Box::new(ClassJavadocRule::default())),
         ),
         descriptor(
             RuleMeta::new(

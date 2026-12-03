@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2575 matching CodeNarc
- 241 known differences
+2580 matching CodeNarc
+ 236 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -293,6 +293,10 @@ Phase 2, semantic/type:
   line as the tag description. Empty/missing tag behavior matches CodeNarc,
   including a blank `*` line not counting as a description. All 11 empty /
   missing tag cases pass.
+- `ClassJavadoc` handles case-insensitive source extensions and
+  `applyToNonMainClasses`; both cases pass.
+- `MissingBlankLineAfterImports` handles the harvested `$lastImport`
+  placeholder, reporting on the first content line after it. All 3 cases pass.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -304,7 +308,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2575 matching
- 241 known differences
+2580 matching
+ 236 known differences
   55 parser-blocked
 ```

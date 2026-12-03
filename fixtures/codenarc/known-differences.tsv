@@ -20,8 +20,6 @@ BracesForClass/*	false-positive: we report a case CodeNarc allows
 BracesForTryCatchFinally/*	ours-parser: our parser rejects this syntax
 BusyWait/*	false-positive: we report a case CodeNarc allows
 ClassEndsWithBlankLine/*	missed: we do not report this case yet
-ClassJavadoc/008.groovy	missed: we do not report this case yet
-ClassJavadoc/009.groovy	other-line: the rule fires but on a different line
 ClassNameSameAsFilename/*	false-positive: we report a case CodeNarc allows
 ClassNameSameAsSuperclass/*	missed: we do not report this case yet
 ClassSize/*	ours-parser: our parser rejects this syntax
@@ -132,9 +130,6 @@ LoggerWithWrongModifiers/008.groovy	false-positive: we report a case CodeNarc al
 LoggingSwallowsStacktrace/*	missed: we do not report this case yet
 MethodCount/*	ours-parser: our parser rejects this syntax
 MethodSize/*	ours-parser: our parser rejects this syntax
-MissingBlankLineAfterImports/000.groovy	false-positive: we report a case CodeNarc allows
-MissingBlankLineAfterImports/001.groovy	other-line: the rule fires but on a different line
-MissingBlankLineAfterImports/004.groovy	missed: we do not report this case yet
 MissingBlankLineAfterPackage/*	ours-parser: our parser rejects this syntax
 MissingOverrideAnnotation/001.groovy	missed: we do not report this case yet
 MissingOverrideAnnotation/003.groovy	missed: we do not report this case yet
