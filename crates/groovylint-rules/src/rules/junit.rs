@@ -11,7 +11,7 @@ use crate::rule::{
     AstRule, Category, DiagnosticSink, FileContext, NodeKind, NodeMask, NodeRef, Rule, RuleMeta,
 };
 use crate::rules::util::{
-    ClassStack, expr_text, has_annotation, is_constant, is_test_file, unparen,
+    ClassStack, expr_text, has_annotation, is_constant, is_test_file, string_literal, unparen,
 };
 
 const TEST_ANNOTATIONS: &[&str] = &[
@@ -32,6 +32,10 @@ const TEST_ANNOTATIONS: &[&str] = &[
 
 /// Returns whether the file is a test source. `CodeNarc` decides by class name;
 /// the file name is used as a fallback for scripts.
+fn simple_name(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or(name)
+}
+
 fn is_test_source(context: &FileContext<'_>) -> bool {
     if is_test_file(context.source.path().to_string_lossy().as_ref()) {
         return true;
@@ -48,7 +52,7 @@ fn is_assert_receiver(receiver: Option<&Expr>) -> bool {
         None => true,
         Some(expr) => match &unparen(expr).kind {
             ExprKind::This => true,
-            ExprKind::Variable(name) => name == "Assert" || name == "assert",
+            ExprKind::Variable(name) => matches!(name.as_str(), "Assert" | "assert" | "Assertions"),
             _ => false,
         },
     }
@@ -265,9 +269,9 @@ impl AstRule for JUnitAssertAlwaysFailsRule {
         };
         let last = args.last().expect("arity checked");
         let fails = match name {
-            "assertTrue" => bool_literal(last) == Some(false),
-            "assertFalse" => bool_literal(last) == Some(true),
-            "assertNull" => bool_literal(last).is_some() || is_non_null_constant(last),
+            "assertTrue" => is_falsey(last),
+            "assertFalse" => is_truthy(last),
+            "assertNull" => is_non_null_constant(last),
             "assertNotNull" => is_null(last),
             _ => false,
         };
@@ -283,7 +287,47 @@ impl AstRule for JUnitAssertAlwaysFailsRule {
 }
 
 fn is_non_null_constant(expr: &Expr) -> bool {
-    is_constant(expr) && !is_null(expr)
+    !is_null(expr)
+        && (is_constant(expr)
+            || matches!(&unparen(expr).kind, ExprKind::List(_) | ExprKind::Map(_)))
+}
+
+fn is_falsey(expr: &Expr) -> bool {
+    match &unparen(expr).kind {
+        ExprKind::Literal(Literal::Boolean(value)) => !value,
+        ExprKind::Literal(Literal::Null) => true,
+        ExprKind::Literal(Literal::Number(text)) => text
+            .trim_end_matches(|character: char| character.is_ascii_alphabetic())
+            .parse::<f64>()
+            .is_ok_and(|value| value == 0.0),
+        ExprKind::Literal(Literal::String(text)) => {
+            text.trim_matches('"').trim_matches('\'').is_empty()
+        }
+        ExprKind::List(items) => items.is_empty(),
+        ExprKind::Map(entries) => entries.is_empty(),
+        _ => false,
+    }
+}
+
+fn is_truthy(expr: &Expr) -> bool {
+    !is_falsey(expr)
+        && (is_constant(expr)
+            || matches!(&unparen(expr).kind, ExprKind::List(_) | ExprKind::Map(_)))
+}
+
+fn assert_equals_actual(args: &[Expr]) -> Option<&Expr> {
+    match args.len() {
+        2 => args.get(1),
+        3 => {
+            if string_literal(&args[0]).is_some() {
+                args.get(2)
+            } else {
+                args.get(1)
+            }
+        }
+        4 => args.get(2),
+        _ => None,
+    }
 }
 
 /// Flags assertions that always pass.
@@ -317,10 +361,10 @@ impl AstRule for JUnitAssertAlwaysSucceedsRule {
         };
         let last = args.last().expect("arity checked");
         let succeeds = match name {
-            "assertTrue" => bool_literal(last) == Some(true),
-            "assertFalse" => bool_literal(last) == Some(false),
+            "assertTrue" => is_truthy(last),
+            "assertFalse" => is_falsey(last),
             "assertNull" => is_null(last),
-            "assertNotNull" => bool_literal(last).is_some() || is_non_null_constant(last),
+            "assertNotNull" => is_non_null_constant(last),
             _ => false,
         };
         if !succeeds {
@@ -356,10 +400,12 @@ impl AstRule for JUnitAssertEqualsConstantActualValueRule {
         let NodeRef::Expr(expr) = node else {
             return;
         };
-        let Some((_, args)) = is_assert_call(expr, &["assertEquals"], &[2, 3]) else {
+        let Some((_, args)) = is_assert_call(expr, &["assertEquals"], &[2, 3, 4]) else {
             return;
         };
-        let actual = args.last().expect("arity checked");
+        let Some(actual) = assert_equals_actual(args) else {
+            return;
+        };
         if !is_constant(actual) {
             return;
         }
@@ -463,13 +509,27 @@ fn visit_methods(script: &Script, mut visit: impl FnMut(&MethodDecl)) {
 }
 
 /// Flags public fields on test classes.
-pub struct JUnitPublicFieldRule;
+#[derive(Default)]
+pub struct JUnitPublicFieldRule {
+    classes: Vec<ClassKind>,
+}
 
 impl Rule for JUnitPublicFieldRule {}
 
 impl AstRule for JUnitPublicFieldRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Field)
+        NodeMask::of(NodeKind::Class).union(NodeMask::of(NodeKind::Field))
+    }
+
+    fn exit(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        _sink: &mut DiagnosticSink<'_>,
+    ) {
+        if matches!(node, NodeRef::Class(_)) {
+            self.classes.pop();
+        }
     }
 
     fn enter(
@@ -478,13 +538,21 @@ impl AstRule for JUnitPublicFieldRule {
         context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
+        if let NodeRef::Class(class) = node {
+            self.classes.push(class.kind);
+            return;
+        }
         if !is_test_source(context) {
             return;
         }
         let NodeRef::Field(field) = node else {
             return;
         };
-        if !field.is_public || field.is_static {
+        if !matches!(self.classes.last(), Some(ClassKind::Class))
+            || !field.is_public
+            || has_annotation(&field.annotations, "Rule")
+            || has_annotation(&field.annotations, "ClassRule")
+        {
             return;
         }
         sink.report(
@@ -498,13 +566,43 @@ impl AstRule for JUnitPublicFieldRule {
 }
 
 /// Flags public methods on test classes that are not test methods.
-pub struct JUnitPublicNonTestMethodRule;
+#[derive(Default)]
+pub struct JUnitPublicNonTestMethodRule {
+    classes: Vec<String>,
+    ignored_annotations: Vec<String>,
+}
 
-impl Rule for JUnitPublicNonTestMethodRule {}
+impl Rule for JUnitPublicNonTestMethodRule {
+    fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
+        self.ignored_annotations =
+            properties
+                .get("ignoreMethodsWithAnnotations")
+                .map_or_else(Vec::new, |value| {
+                    value
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|part| !part.is_empty())
+                        .map(ToString::to_string)
+                        .collect()
+                });
+        Ok(())
+    }
+}
 
 impl AstRule for JUnitPublicNonTestMethodRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Method)
+        NodeMask::of(NodeKind::Class).union(NodeMask::of(NodeKind::Method))
+    }
+
+    fn exit(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        _sink: &mut DiagnosticSink<'_>,
+    ) {
+        if matches!(node, NodeRef::Class(_)) {
+            self.classes.pop();
+        }
     }
 
     fn enter(
@@ -513,13 +611,26 @@ impl AstRule for JUnitPublicNonTestMethodRule {
         context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
+        if let NodeRef::Class(class) = node {
+            self.classes.push(class.name.clone());
+            return;
+        }
         if !is_test_source(context) {
             return;
         }
         let NodeRef::Method(method) = node else {
             return;
         };
-        if method.is_private || method.is_protected || method.is_static {
+        if method.is_private
+            || method.is_protected
+            || method.is_static
+            || self.classes.last().is_some_and(|name| name == &method.name)
+            || method.annotations.iter().any(|annotation| {
+                self.ignored_annotations
+                    .iter()
+                    .any(|ignored| simple_name(annotation) == ignored)
+            })
+        {
             return;
         }
         if is_test_method(method) || matches!(method.name.as_str(), "setUp" | "tearDown") {
@@ -540,10 +651,11 @@ impl AstRule for JUnitPublicNonTestMethodRule {
 }
 
 fn is_test_method(method: &MethodDecl) -> bool {
-    has_annotation(&method.annotations, "Test")
-        || has_annotation(&method.annotations, "ParameterizedTest")
-        || method.name.starts_with("test")
-        || method.name.starts_with('`')
+    method.params.is_empty()
+        && (has_annotation(&method.annotations, "Test")
+            || has_annotation(&method.annotations, "ParameterizedTest")
+            || method.name.starts_with("test")
+            || method.name.starts_with('`'))
 }
 
 /// Flags public properties on test classes.
@@ -1260,7 +1372,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Warning,
                 "Test classes should not declare public fields.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(JUnitPublicFieldRule)),
+            || RuleInstanceImpl::Ast(Box::new(JUnitPublicFieldRule::default())),
         ),
         descriptor(
             RuleMeta::new(
@@ -1270,7 +1382,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Warning,
                 "Test classes should not declare public non-test methods.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(JUnitPublicNonTestMethodRule)),
+            || RuleInstanceImpl::Ast(Box::new(JUnitPublicNonTestMethodRule::default())),
         ),
         descriptor(
             RuleMeta::new(

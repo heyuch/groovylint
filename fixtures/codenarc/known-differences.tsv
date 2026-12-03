@@ -150,23 +150,8 @@ Indentation/052.groovy	ours-parser: our parser rejects this syntax
 InsecureRandom/*	missed: we do not report this case yet
 Instanceof/*	false-positive: we report a case CodeNarc allows
 InterfaceName/*	false-positive: we report a case CodeNarc allows
-JUnitAssertAlwaysFails/003.groovy	missed: we do not report this case yet
-JUnitAssertAlwaysFails/009.groovy	missed: we do not report this case yet
-JUnitAssertAlwaysFails/013.groovy	other-line: the rule fires but on a different line
-JUnitAssertAlwaysSucceeds/003.groovy	missed: we do not report this case yet
-JUnitAssertAlwaysSucceeds/007.groovy	missed: we do not report this case yet
-JUnitAssertAlwaysSucceeds/015.groovy	other-line: the rule fires but on a different line
-JUnitAssertEqualsConstantActualValue/000.groovy	false-positive: we report a case CodeNarc allows
-JUnitAssertEqualsConstantActualValue/003.groovy	missed: we do not report this case yet
-JUnitAssertEqualsConstantActualValue/005.groovy	other-line: the rule fires but on a different line
 JUnitLostTest/000.groovy	false-positive: we report a case CodeNarc allows
 JUnitLostTest/006.groovy	missed: we do not report this case yet
-JUnitPublicField/002.groovy	false-positive: we report a case CodeNarc allows
-JUnitPublicField/003.groovy	false-positive: we report a case CodeNarc allows
-JUnitPublicField/004.groovy	other-line: the rule fires but on a different line
-JUnitPublicNonTestMethod/002.groovy	missed: we do not report this case yet
-JUnitPublicNonTestMethod/004.groovy	false-positive: we report a case CodeNarc allows
-JUnitPublicNonTestMethod/021.groovy	false-positive: we report a case CodeNarc allows
 JUnitPublicProperty/*	false-positive: we report a case CodeNarc allows
 JUnitTestMethodWithoutAssert/*	false-positive: we report a case CodeNarc allows
 JUnitUnnecessaryThrowsException/*	false-positive: we report a case CodeNarc allows
