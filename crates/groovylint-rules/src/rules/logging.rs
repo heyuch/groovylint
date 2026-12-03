@@ -361,9 +361,23 @@ impl AstRule for MultipleLoggersRule {
 }
 
 /// Flags logger fields that are not `private static final`.
-pub struct LoggerWithWrongModifiersRule;
+#[derive(Default)]
+pub struct LoggerWithWrongModifiersRule {
+    allow_non_static: bool,
+    allow_protected: bool,
+}
 
-impl Rule for LoggerWithWrongModifiersRule {}
+impl Rule for LoggerWithWrongModifiersRule {
+    fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
+        self.allow_non_static = properties
+            .get("allowNonStaticLogger")
+            .is_some_and(|value| value == "true");
+        self.allow_protected = properties
+            .get("allowProtectedLogger")
+            .is_some_and(|value| value == "true");
+        Ok(())
+    }
+}
 
 impl AstRule for LoggerWithWrongModifiersRule {
     fn interests(&self) -> NodeMask {
@@ -382,9 +396,9 @@ impl AstRule for LoggerWithWrongModifiersRule {
         if !is_factory_logger(field) {
             return;
         }
-        let standard = field.is_private && field.is_static && field.is_final;
-        let protected_style = !field.is_private && !field.is_static && field.is_final;
-        if standard || protected_style {
+        let visible = field.is_private || (self.allow_protected && field.is_protected);
+        let modifiers = field.is_final && (self.allow_non_static || field.is_static);
+        if visible && modifiers {
             return;
         }
         sink.report(
@@ -435,6 +449,9 @@ impl AstRule for LoggerForDifferentClassRule {
                 if let ExprKind::Literal(groovylint_syntax::ast::Literal::String(name)) =
                     &first.kind
                 {
+                    if !name.chars().next().is_some_and(char::is_uppercase) {
+                        return;
+                    }
                     sink.report(
                         init.span,
                         format!("The logger for {name} should be created for the class it is declared in"),
@@ -590,7 +607,7 @@ pub fn logger_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Warning,
                 "Checks logger field modifiers.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(LoggerWithWrongModifiersRule)),
+            || RuleInstanceImpl::Ast(Box::new(LoggerWithWrongModifiersRule::default())),
         ),
         descriptor(
             RuleMeta::new(

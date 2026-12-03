@@ -122,10 +122,6 @@ JdbcResultSetReference/002.groovy	missed: we do not report this case yet
 JdbcResultSetReference/003.groovy	ours-parser: our parser rejects this syntax
 LocaleSetDefault/001.groovy	other-line: the rule fires but on a different line
 LocaleSetDefault/002.groovy	missed: we do not report this case yet
-LoggerForDifferentClass/*	false-positive: we report a case CodeNarc allows
-LoggerWithWrongModifiers/005.groovy	missed: we do not report this case yet
-LoggerWithWrongModifiers/007.groovy	false-positive: we report a case CodeNarc allows
-LoggerWithWrongModifiers/008.groovy	false-positive: we report a case CodeNarc allows
 LoggingSwallowsStacktrace/*	missed: we do not report this case yet
 MethodCount/*	ours-parser: our parser rejects this syntax
 MethodSize/*	ours-parser: our parser rejects this syntax
