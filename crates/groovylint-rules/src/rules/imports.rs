@@ -196,6 +196,53 @@ impl ReferenceCollector {
         }
     }
 
+    /// Records a type name only when it is not fully qualified. A fully
+    /// qualified name does not reference the import of its simple name.
+    fn reference_type(&mut self, text: &str) {
+        if !text.contains('.') {
+            self.reference_words(text);
+        }
+    }
+
+    /// Records `$name` and `${expression}` references inside a `GString`.
+    fn reference_gstring(&mut self, text: &str) {
+        let bytes = text.as_bytes();
+        let mut index = 0;
+        while index < bytes.len() {
+            if bytes[index] != b'$' {
+                index += 1;
+                continue;
+            }
+            index += 1;
+            if bytes.get(index) == Some(&b'{') {
+                index += 1;
+                let start = index;
+                let mut depth = 1;
+                while index < bytes.len() && depth > 0 {
+                    match bytes[index] {
+                        b'{' => depth += 1,
+                        b'}' => depth -= 1,
+                        _ => {}
+                    }
+                    index += 1;
+                }
+                if depth == 0 {
+                    self.reference_words(&text[start..index - 1]);
+                }
+            } else {
+                let start = index;
+                while index < bytes.len()
+                    && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_')
+                {
+                    index += 1;
+                }
+                if index > start {
+                    self.reference(&text[start..index]);
+                }
+            }
+        }
+    }
+
     /// Records every identifier inside a written type or annotation argument.
     fn reference_words(&mut self, text: &str) {
         let words: Vec<String> = text
@@ -267,14 +314,14 @@ impl ReferenceCollector {
             Stmt::VarDecl(decl) => {
                 self.declarations.insert(decl.name.clone());
                 if let Some(type_name) = &decl.type_name {
-                    self.reference_words(type_name);
+                    self.reference_type(type_name);
                 }
                 self.enter_annotations(&decl.annotation_details, &decl.annotations);
             }
             Stmt::ForEach(for_each) => {
                 self.declarations.insert(for_each.var_name.clone());
                 if let Some(type_name) = &for_each.var_type {
-                    self.reference_words(type_name);
+                    self.reference_type(type_name);
                 }
             }
             Stmt::Try(try_stmt) => {
@@ -283,7 +330,7 @@ impl ReferenceCollector {
                         self.declarations.insert(name.clone());
                     }
                     for type_name in &catch.type_names {
-                        self.reference_words(type_name);
+                        self.reference_type(type_name);
                     }
                 }
             }
@@ -313,19 +360,19 @@ impl ReferenceCollector {
                 ..
             } => self.reference(name.trim_start_matches('&')),
             ExprKind::New { type_name, .. } | ExprKind::Cast { type_name, .. } => {
-                self.reference_words(type_name);
+                self.reference_type(type_name);
             }
             ExprKind::Closure { params, .. } => {
                 for param in params {
                     self.declarations.insert(param.name.clone());
                     if let Some(type_name) = &param.type_name {
-                        self.reference_words(type_name);
+                        self.reference_type(type_name);
                     }
                 }
             }
             // Only an interpolated string refers to names; plain text does not.
             ExprKind::Literal(Literal::String(text)) if text.contains('$') => {
-                self.reference_words(text);
+                self.reference_gstring(text);
             }
             ExprKind::Literal(_)
             | ExprKind::This
@@ -353,10 +400,10 @@ impl AstVisitor for ReferenceCollector {
             NodeRef::Class(class) => {
                 self.declarations.insert(class.name.clone());
                 if let Some(parent) = &class.extends {
-                    self.reference_words(parent);
+                    self.reference_type(parent);
                 }
                 for interface in &class.implements {
-                    self.reference_words(interface);
+                    self.reference_type(interface);
                 }
                 self.enter_annotations(&class.annotation_details, &class.annotations);
             }
@@ -368,7 +415,7 @@ impl AstVisitor for ReferenceCollector {
                 for param in &method.params {
                     self.declarations.insert(param.name.clone());
                     if let Some(type_name) = &param.type_name {
-                        self.reference_words(type_name);
+                        self.reference_type(type_name);
                     }
                     self.enter_annotations(&param.annotation_details, &param.annotations);
                 }

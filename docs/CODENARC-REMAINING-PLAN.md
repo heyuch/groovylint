@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2480 matching CodeNarc
- 336 known differences
+2484 matching CodeNarc
+ 332 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -221,7 +221,9 @@ Phase 2, semantic/type:
 - Phase 3 first attempt: `UnusedMethodParameter` now honors CodeNarc's default
   `ignoreRegex` / `ignoreClassRegex`, handles valid `main` signatures, and
   considers references inside anonymous classes. All 5 cases pass.
-- `UnusedImport` and `UnusedVariable` still need the reference graph.
+- `UnusedImport` is now reference-aware for GString interpolation and excludes
+  fully-qualified type names from counting as simple-name import uses.
+- `UnusedVariable` still needs the reference graph.
 - Fixed `UnnecessaryNullCheckBeforeInstanceOf` in both operand orders and
   `UnnecessaryParenthesesForMethodCallWithClosure` for receiver-qualified
   calls.
@@ -229,7 +231,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2480 matching
- 336 known differences
+2484 matching
+ 332 known differences
   55 parser-blocked
 ```
