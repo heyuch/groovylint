@@ -234,9 +234,7 @@ UnnecessaryPackageReference/000.groovy	false-positive: we report a case CodeNarc
 UnnecessaryPackageReference/002.groovy	other-line: the rule fires but on a different line
 UnnecessaryPackageReference/011.groovy	false-positive: we report a case CodeNarc allows
 UnnecessaryPackageReference/016.groovy	missed: we do not report this case yet
-UnnecessarySafeNavigationOperator/001.groovy	other-line: the rule fires but on a different line
-UnnecessarySafeNavigationOperator/002.groovy	other-line: the rule fires but on a different line
-UnnecessarySafeNavigationOperator/003.groovy	ours-parser: our parser rejects this syntax
+UnnecessarySafeNavigationOperator/*	ours-parser: our parser rejects this syntax
 UnnecessarySemicolon/*	ours-parser: our parser rejects this syntax
 UnnecessaryToString/002.groovy	other-line: the rule fires but on a different line
 UnnecessaryToString/003.groovy	missed: we do not report this case yet

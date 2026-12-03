@@ -936,13 +936,21 @@ impl AstRule for UnnecessarySafeNavigationOperatorRule {
         else {
             return;
         };
-        if !is_constant(receiver) || is_null(receiver) {
+        if is_null(receiver) || !constant_receiver(receiver) {
             return;
         }
         sink.report(
             expr.span,
             "The safe navigation operator is applied to a constant, which can never be null",
         );
+    }
+}
+
+fn constant_receiver(expr: &Expr) -> bool {
+    match &unparen(expr).kind {
+        ExprKind::List(_) | ExprKind::Map(_) | ExprKind::This | ExprKind::Super => true,
+        ExprKind::New { args, .. } => args.iter().all(is_constant),
+        _ => is_constant(expr),
     }
 }
 
