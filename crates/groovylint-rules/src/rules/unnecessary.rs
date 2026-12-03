@@ -2358,7 +2358,12 @@ fn check_to_string_expression(expr: &Expr, sink: &mut DiagnosticSink<'_>) {
             ..
         } if name == "toString" && args.is_empty() => {
             let receiver = unparen(receiver);
-            if matches!(&receiver.kind, ExprKind::Literal(Literal::String(_))) {
+            let is_string = match &receiver.kind {
+                ExprKind::Literal(Literal::String(raw)) => !raw.contains('$'),
+                ExprKind::Cast { type_name, .. } => is_string_type(Some(type_name)),
+                _ => false,
+            };
+            if is_string {
                 sink.report(
                     expr.span,
                     "Calling toString() on a String expression is unnecessary",

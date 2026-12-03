@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2460 matching CodeNarc
- 356 known differences
+2462 matching CodeNarc
+ 354 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -211,11 +211,14 @@ Phase 2, semantic/type:
 - Fixed `EmptyMethodInAbstractClass` for private methods and null-only bodies.
 - Fixed `UnnecessaryPublicModifier` for annotated declarations and skipped
   generic methods.
+- `UnnecessaryToString`: fixed GString and cast-to-String receivers; two cases
+  remain because the AST does not expose expressions inside GString
+  interpolation yet. This is now a documented parser/AST gap.
 
 Result after this attempt:
 
 ```text
-2460 matching
- 356 known differences
+2462 matching
+ 354 known differences
   55 parser-blocked
 ```
