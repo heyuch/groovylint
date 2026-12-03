@@ -196,13 +196,7 @@ RequiredRegex/*	missed: we do not report this case yet
 RequiredString/*	missed: we do not report this case yet
 SerialPersistentFields/*	missed: we do not report this case yet
 SerializableClassMustDefineSerialVersionUID/*	false-positive: we report a case CodeNarc allows
-SpaceAfterClosingBrace/004.groovy	other-line: the rule fires but on a different line
-SpaceAfterClosingBrace/005.groovy	other-line: the rule fires but on a different line
-SpaceAfterClosingBrace/011.groovy	other-line: the rule fires but on a different line
-SpaceAfterClosingBrace/013.groovy	other-line: the rule fires but on a different line
-SpaceAfterClosingBrace/014.groovy	ours-parser: our parser rejects this syntax
-SpaceAfterClosingBrace/018.groovy	false-positive: we report a case CodeNarc allows
-SpaceAfterClosingBrace/019.groovy	false-positive: we report a case CodeNarc allows
+SpaceAfterClosingBrace/*	ours-parser: our parser rejects this syntax
 SpaceAfterCommentDelimiter/*	ours-parser: our parser rejects this syntax
 SpaceAfterMethodCallName/004.groovy	missed: we do not report this case yet
 SpaceAfterMethodCallName/012.groovy	ours-parser: our parser rejects this syntax
@@ -217,13 +211,6 @@ SpaceAroundOperator/013.groovy	missed: we do not report this case yet
 SpaceAroundOperator/018.groovy	false-positive: we report a case CodeNarc allows
 SpaceAroundOperator/020.groovy	false-positive: we report a case CodeNarc allows
 SpaceAroundOperator/021.groovy	ours-parser: our parser rejects this syntax
-SpaceBeforeClosingBrace/001.groovy	missed: we do not report this case yet
-SpaceBeforeClosingBrace/003.groovy	missed: we do not report this case yet
-SpaceBeforeClosingBrace/004.groovy	missed: we do not report this case yet
-SpaceBeforeClosingBrace/005.groovy	missed: we do not report this case yet
-SpaceBeforeClosingBrace/006.groovy	other-line: the rule fires but on a different line
-SpaceBeforeClosingBrace/007.groovy	other-line: the rule fires but on a different line
-SpaceBeforeClosingBrace/017.groovy	false-positive: we report a case CodeNarc allows
 SpaceBeforeCommentDelimiter/001.groovy	false-positive: we report a case CodeNarc allows
 SpaceBeforeCommentDelimiter/004.groovy	ours-parser: our parser rejects this syntax
 SpaceBeforeOpeningBrace/014.groovy	ours-parser: our parser rejects this syntax

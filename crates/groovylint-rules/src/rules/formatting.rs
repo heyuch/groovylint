@@ -1375,7 +1375,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "Closing braces should be followed by a space.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(SpaceAfterClosingBraceRule)),
+            || RuleInstanceImpl::Ast(Box::new(SpaceAfterClosingBraceRule::default())),
         ),
         descriptor(
             RuleMeta::new(
@@ -1385,7 +1385,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "Closing braces should be preceded by a space.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(SpaceBeforeClosingBraceRule)),
+            || RuleInstanceImpl::Ast(Box::new(SpaceBeforeClosingBraceRule::default())),
         ),
         descriptor(
             RuleMeta::new(
@@ -1884,13 +1884,18 @@ impl AstRule for SpaceAfterOpeningBraceRule {
 }
 
 /// Flags block braces that are not followed by whitespace.
-pub struct SpaceAfterClosingBraceRule;
+#[derive(Default)]
+pub struct SpaceAfterClosingBraceRule {
+    collection_depth: usize,
+}
 
 impl Rule for SpaceAfterClosingBraceRule {}
 
 impl AstRule for SpaceAfterClosingBraceRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Block).union(NodeMask::of(NodeKind::Class))
+        NodeMask::of(NodeKind::Block)
+            .union(NodeMask::of(NodeKind::Class))
+            .union(NodeMask::of(NodeKind::Expr))
     }
 
     fn enter(
@@ -1899,11 +1904,24 @@ impl AstRule for SpaceAfterClosingBraceRule {
         context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
-        let end = match node {
-            NodeRef::Block(block) => block.span.end,
-            NodeRef::Class(class) => class.span.end,
+        if let NodeRef::Expr(expr) = node
+            && matches!(expr.kind, ExprKind::List(_) | ExprKind::Map(_))
+        {
+            self.collection_depth += 1;
+            return;
+        }
+        let (start, end, statements_empty) = match node {
+            NodeRef::Block(block) => (
+                block.span.start,
+                block.span.end,
+                block.statements.is_empty(),
+            ),
+            NodeRef::Class(class) => (class.span.start, class.span.end, class.members.is_empty()),
             _ => return,
         };
+        if self.collection_depth > 0 {
+            return;
+        }
         let source = context.source.text();
         let Some(after) = source.get(end..).and_then(|rest| rest.chars().next()) else {
             return;
@@ -1911,23 +1929,62 @@ impl AstRule for SpaceAfterClosingBraceRule {
         if after.is_whitespace() || after == ')' || after == ';' || after == ',' {
             return;
         }
+        if statements_empty
+            && source
+                .get(..start)
+                .and_then(|prefix| prefix.split_whitespace().next_back())
+                .is_some_and(|word| word == "try")
+        {
+            return;
+        }
+        let line = line_of(context, start);
         report_line(
             context,
             sink,
-            line_of(context, end.saturating_sub(1)),
+            line,
             "The closing brace is not followed by a space or whitespace",
         );
+    }
+
+    fn exit(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        _sink: &mut DiagnosticSink<'_>,
+    ) {
+        if let NodeRef::Expr(expr) = node
+            && matches!(expr.kind, ExprKind::List(_) | ExprKind::Map(_))
+        {
+            self.collection_depth = self.collection_depth.saturating_sub(1);
+        }
     }
 }
 
 /// Flags block braces that are not preceded by whitespace.
-pub struct SpaceBeforeClosingBraceRule;
+#[derive(Default)]
+pub struct SpaceBeforeClosingBraceRule {
+    collection_depth: usize,
+    ignore_empty_block: bool,
+    check_closure_map_entry_value: Option<bool>,
+}
 
-impl Rule for SpaceBeforeClosingBraceRule {}
+impl Rule for SpaceBeforeClosingBraceRule {
+    fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
+        self.ignore_empty_block = properties
+            .get("ignoreEmptyBlock")
+            .is_some_and(|value| value == "true");
+        self.check_closure_map_entry_value = properties
+            .get("checkClosureMapEntryValue")
+            .map(|value| value != "false");
+        Ok(())
+    }
+}
 
 impl AstRule for SpaceBeforeClosingBraceRule {
     fn interests(&self) -> NodeMask {
         NodeMask::of(NodeKind::Block)
+            .union(NodeMask::of(NodeKind::Class))
+            .union(NodeMask::of(NodeKind::Expr))
     }
 
     fn enter(
@@ -1936,25 +1993,56 @@ impl AstRule for SpaceBeforeClosingBraceRule {
         context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
-        let NodeRef::Block(block) = node else {
+        if let NodeRef::Expr(expr) = node
+            && matches!(expr.kind, ExprKind::List(_) | ExprKind::Map(_))
+        {
+            self.collection_depth += 1;
             return;
+        }
+        let (start, end, empty) = match node {
+            NodeRef::Block(block) => (
+                block.span.start,
+                block.span.end,
+                block.statements.is_empty(),
+            ),
+            NodeRef::Class(class) => (class.span.start, class.span.end, class.members.is_empty()),
+            _ => return,
         };
+        if self.collection_depth > 0 && self.check_closure_map_entry_value == Some(false) {
+            return;
+        }
+        if self.ignore_empty_block && empty {
+            return;
+        }
         let source = context.source.text();
         let Some(before) = source
-            .get(..block.span.end.saturating_sub(1))
+            .get(..end.saturating_sub(1))
             .and_then(|text| text.chars().next_back())
         else {
             return;
         };
-        if before.is_whitespace() || before == '{' {
+        if before.is_whitespace() || before == '(' {
             return;
         }
         report_line(
             context,
             sink,
-            line_of(context, block.span.end),
+            line_of(context, start),
             "The closing brace is not preceded by a space or whitespace",
         );
+    }
+
+    fn exit(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        _sink: &mut DiagnosticSink<'_>,
+    ) {
+        if let NodeRef::Expr(expr) = node
+            && matches!(expr.kind, ExprKind::List(_) | ExprKind::Map(_))
+        {
+            self.collection_depth = self.collection_depth.saturating_sub(1);
+        }
     }
 }
 
