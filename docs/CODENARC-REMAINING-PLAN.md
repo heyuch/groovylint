@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2526 matching CodeNarc
- 290 known differences
+2529 matching CodeNarc
+ 287 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -256,6 +256,8 @@ Phase 2, semantic/type:
   handles return/expression true/false plus constant branches. Three cases
   pass; `008` still misses its else-map branch because of the parser's block
   shape.
+- `UnnecessaryObjectReferences` now scans top-level script statements as a
+  sequence as well as nested blocks. All 3 cases pass.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -267,7 +269,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2526 matching
- 290 known differences
+2529 matching
+ 287 known differences
   55 parser-blocked
 ```

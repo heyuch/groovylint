@@ -234,7 +234,6 @@ UnnecessaryInstanceOfCheck/*	ours-parser: our parser rejects this syntax
 UnnecessaryNullCheck/000.groovy	false-positive: we report a case CodeNarc allows
 UnnecessaryNullCheck/009.groovy	missed: we do not report this case yet
 UnnecessaryNullCheck/010.groovy	missed: we do not report this case yet
-UnnecessaryObjectReferences/*	missed: we do not report this case yet
 UnnecessaryPackageReference/000.groovy	false-positive: we report a case CodeNarc allows
 UnnecessaryPackageReference/002.groovy	other-line: the rule fires but on a different line
 UnnecessaryPackageReference/011.groovy	false-positive: we report a case CodeNarc allows

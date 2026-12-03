@@ -133,52 +133,65 @@ impl Rule for UnnecessaryObjectReferencesRule {
     }
 }
 
-impl AstRule for UnnecessaryObjectReferencesRule {
-    fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Block)
-    }
-
-    fn enter(
-        &mut self,
-        node: NodeRef<'_>,
-        _context: &FileContext<'_>,
-        sink: &mut DiagnosticSink<'_>,
-    ) {
-        let NodeRef::Block(block) = node else {
-            return;
-        };
+#[allow(clippy::items_after_statements)]
+impl FileRule for UnnecessaryObjectReferencesRule {
+    fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
         let limit = self.max_references_allowed.unwrap_or(5);
-        let mut current: Option<String> = None;
-        let mut count = 0;
-
-        for statement in &block.statements {
-            let Stmt::Expr(expr) = statement else {
-                current = None;
-                count = 0;
-                continue;
-            };
-            let Some(receiver) = statement_receiver(expr) else {
-                current = None;
-                count = 0;
-                continue;
-            };
-
-            if current.as_deref() == Some(receiver.as_str()) {
-                if count == limit {
-                    sink.report(
-                        expr.span,
-                        "The code could be more concise by using a with() or identity() block",
-                    );
-                } else {
-                    count += 1;
+        let top_level: Vec<Stmt> = context
+            .script
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Statement(statement) => Some(statement.clone()),
+                _ => None,
+            })
+            .collect();
+        scan_object_references(&top_level, limit, sink);
+        struct Visitor<'a, 'b> {
+            limit: usize,
+            sink: &'a mut DiagnosticSink<'b>,
+        }
+        impl crate::traverse::AstVisitor for Visitor<'_, '_> {
+            fn enter(&mut self, node: NodeRef<'_>) {
+                if let NodeRef::Block(block) = node {
+                    scan_object_references(&block.statements, self.limit, self.sink);
                 }
-            } else if receiver != "this" {
-                current = Some(receiver);
-                count = 1;
-            } else {
-                current = None;
-                count = 0;
             }
+            fn exit(&mut self, _node: NodeRef<'_>) {}
+        }
+        crate::traverse::walk_script(context.script, &mut Visitor { limit, sink });
+    }
+}
+
+fn scan_object_references(statements: &[Stmt], limit: usize, sink: &mut DiagnosticSink<'_>) {
+    let mut current: Option<String> = None;
+    let mut count = 0;
+    for statement in statements {
+        let Stmt::Expr(expr) = statement else {
+            current = None;
+            count = 0;
+            continue;
+        };
+        let Some(receiver) = statement_receiver(expr) else {
+            current = None;
+            count = 0;
+            continue;
+        };
+        if current.as_deref() == Some(receiver.as_str()) {
+            if count == limit {
+                sink.report(
+                    expr.span,
+                    "The code could be more concise by using a with() or identity() block",
+                );
+            } else {
+                count += 1;
+            }
+        } else if receiver != "this" {
+            current = Some(receiver);
+            count = 1;
+        } else {
+            current = None;
+            count = 0;
         }
     }
 }
@@ -2799,7 +2812,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "Repeated object references can use a with() block.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(UnnecessaryObjectReferencesRule::default())),
+            || RuleInstanceImpl::File(Box::new(UnnecessaryObjectReferencesRule::default())),
         ),
         descriptor(
             RuleMeta::new(
