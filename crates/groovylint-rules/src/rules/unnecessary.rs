@@ -461,35 +461,93 @@ pub struct UnnecessaryIfStatementRule;
 
 impl Rule for UnnecessaryIfStatementRule {}
 
-impl AstRule for UnnecessaryIfStatementRule {
-    fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::If)
+impl FileRule for UnnecessaryIfStatementRule {
+    fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
+        struct Visitor<'a, 'b> {
+            sink: &'a mut DiagnosticSink<'b>,
+        }
+        impl crate::traverse::AstVisitor for Visitor<'_, '_> {
+            fn enter(&mut self, node: NodeRef<'_>) {
+                if let NodeRef::Block(block) = node {
+                    check_if_block(&block.statements, self.sink);
+                }
+            }
+            fn exit(&mut self, _node: NodeRef<'_>) {}
+        }
+        let top_level: Vec<Stmt> = context
+            .script
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Statement(statement) => Some(statement.clone()),
+                _ => None,
+            })
+            .collect();
+        check_if_block(&top_level, sink);
+        crate::traverse::walk_script(context.script, &mut Visitor { sink });
     }
+}
 
-    fn enter(
-        &mut self,
-        node: NodeRef<'_>,
-        _context: &FileContext<'_>,
-        sink: &mut DiagnosticSink<'_>,
-    ) {
-        let NodeRef::Stmt(Stmt::If(if_stmt)) = node else {
-            return;
+fn check_if_block(statements: &[Stmt], sink: &mut DiagnosticSink<'_>) {
+    for (index, statement) in statements.iter().enumerate() {
+        let Stmt::If(if_stmt) = statement else {
+            continue;
         };
-        let Some(else_branch) = if_stmt.else_branch.as_deref() else {
-            return;
-        };
-        // `CodeNarc` reports both orders: the branches only restate the condition.
-        let then_true = returns_constant(&if_stmt.then_branch, true);
-        let then_false = returns_constant(&if_stmt.then_branch, false);
-        let else_true = returns_constant(else_branch, true);
-        let else_false = returns_constant(else_branch, false);
-        if (then_true && else_false) || (then_false && else_true) {
+        let is_last = index + 1 == statements.len();
+        if let Some(else_branch) = &if_stmt.else_branch {
+            let then_true = expression_constant(&if_stmt.then_branch, true);
+            let then_false = expression_constant(&if_stmt.then_branch, false);
+            let else_true = expression_constant(else_branch, true);
+            let else_false = expression_constant(else_branch, false);
+            if (then_true && else_false) || (then_false && else_true) {
+                sink.report(
+                    if_stmt.span,
+                    "The if and else blocks implicitly return true/false",
+                );
+                continue;
+            }
+        }
+        if is_last {
+            continue;
+        }
+        if is_constant_statement(&if_stmt.then_branch) {
+            sink.report(if_stmt.span, "The if block is a constant or literal");
+        }
+        if let Some(else_branch) = &if_stmt.else_branch
+            && is_constant_statement(else_branch)
+        {
             sink.report(
-                if_stmt.span,
-                "The if and else blocks merely return true/false",
+                else_branch.span(),
+                "The else block is a constant or literal",
             );
         }
     }
+}
+
+fn is_constant_statement(statement: &Stmt) -> bool {
+    match statement {
+        Stmt::Expr(expr) => is_constant(expr),
+        Stmt::Block(block) => {
+            matches!(block.statements.as_slice(), [Stmt::Expr(expr)] if is_constant(expr))
+        }
+        _ => false,
+    }
+}
+
+fn expression_value(statement: &Stmt) -> Option<&Expr> {
+    match statement {
+        Stmt::Expr(expr) => Some(expr),
+        Stmt::Return(return_stmt) => return_stmt.value.as_ref(),
+        Stmt::Block(block) => match block.statements.as_slice() {
+            [statement] => expression_value(statement),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn expression_constant(statement: &Stmt, value: bool) -> bool {
+    expression_value(statement).and_then(bool_constant) == Some(value)
 }
 
 /// The value of a boolean literal or of `Boolean.TRUE` / `Boolean.FALSE`.
@@ -513,18 +571,6 @@ fn bool_constant(expr: &Expr) -> Option<bool> {
         "FALSE" => Some(false),
         _ => None,
     }
-}
-
-fn returns_constant(statement: &Stmt, value: bool) -> bool {
-    let returned = match statement {
-        Stmt::Return(return_stmt) => return_stmt.value.as_ref(),
-        Stmt::Block(block) => match block.statements.as_slice() {
-            [Stmt::Return(return_stmt)] => return_stmt.value.as_ref(),
-            _ => None,
-        },
-        _ => None,
-    };
-    returned.and_then(bool_constant) == Some(value)
 }
 
 /// Flags fully-qualified references to classes Groovy imports by default.
@@ -2673,7 +2719,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "If statements that return true/false are unnecessary.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(UnnecessaryIfStatementRule)),
+            || RuleInstanceImpl::File(Box::new(UnnecessaryIfStatementRule)),
         ),
         descriptor(
             RuleMeta::new(

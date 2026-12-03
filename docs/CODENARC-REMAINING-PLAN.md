@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2523 matching CodeNarc
- 293 known differences
+2526 matching CodeNarc
+ 290 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -26,7 +26,7 @@ attempt is reverted and recorded below instead of being hidden in the ledger.
 | 1 | Trivia / token stream | `Space*`, `Indentation`, `TrailingComma`, blank-line rules | 80 | partial |
 | 2 | Semantic index / types | `ImplementationAsType`, `MissingOverrideAnnotation`, `CloseWithoutCloseable`, JDBC/Date/logger rules | 50 | partial |
 | 3 | Scope / binding graph | unused variables, parameters, imports, private members | 18 | complete |
-| 4 | Control flow / dataflow | unnecessary if/null checks, duplicate constants, instance checks | 25 | pending |
+| 4 | Control flow / dataflow | unnecessary if/null checks, duplicate constants, instance checks | 25 | partial |
 | 5 | Parser / AST completeness | destructuring, `var`, modifier order, empty statements, labels, map colons | 55+ | pending |
 | 6 | Rule configuration model | `IllegalClassMember`, `FieldName`, `NoDef`, package/path rules | 20 | pending |
 | 7 | Javadoc / comment model | empty and missing Javadoc tag rules | 10 | pending |
@@ -252,6 +252,10 @@ Phase 2, semantic/type:
   simple `Date`/`new Date` uses, skips method parameters, and detects
   `Date.parse` / `Date.UTC`. Three cases pass; the import-shadowing case still
   needs a fuller type resolver.
+- Phase 4 first attempt: `UnnecessaryIfStatement` now walks every block and
+  handles return/expression true/false plus constant branches. Three cases
+  pass; `008` still misses its else-map branch because of the parser's block
+  shape.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -263,7 +267,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2523 matching
- 293 known differences
+2526 matching
+ 290 known differences
   55 parser-blocked
 ```
