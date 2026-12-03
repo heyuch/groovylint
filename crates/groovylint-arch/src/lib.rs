@@ -27,6 +27,7 @@ mod facts;
 mod model;
 mod parse;
 mod project;
+mod structure;
 
 pub use error::{ParseError, Result};
 pub use eval::{ArchFinding, check};
@@ -38,8 +39,8 @@ pub use model::{
     AnnotationArgument, ArchConfig, ClassKind, ClassPredicate, ClassTarget, ConstantSpec,
     Constraint, Count, FieldPredicate, MemberKind, MemberPredicate, MethodPredicate, MethodTarget,
     ModulePredicate, ModuleTarget, Must, PackagePredicate, PackageTarget, ParamPredicate,
-    PatternList, ProjectConfig, Rule, Severity, SourceSet, Target, TargetRef, TargetType,
-    TypeValue, Visibility,
+    PatternList, ProjectConfig, RoleRef, Rule, Severity, SourceSet, StructureGroup, StructureRole,
+    Target, TargetRef, TargetType, TypeValue, Visibility,
 };
 pub use parse::parse;
 pub use project::Project;

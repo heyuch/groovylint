@@ -1,11 +1,10 @@
 # Architecture rule model: design v4
 
-Status: **v4 is implemented as a prototype; §11 is the v5 module-structure proposal
-under review.** See [`ARCH-IMPLEMENTATION.md`](ARCH-IMPLEMENTATION.md) for current
-behaviour, coverage and limits. The code still carries v3's package `visible`, module
-`visibility`, and its `self:` / `any:` / `other:` prefixes; §11 explains why the
-module-level part of the vocabulary should be replaced and §11.9 lists what would be
-deleted.
+Status: **v4 and the v5 module structure are implemented as prototypes.** See
+[`ARCH-IMPLEMENTATION.md`](ARCH-IMPLEMENTATION.md) for current behaviour, coverage
+and limits. The code still carries the v4 package `visible`, module `visibility`, and
+`self:` / `any:` / `other:` prefixes for compatibility; §11 describes the v5
+group/role model and §11.9 lists what remains to be deleted.
 
 Supersedes the module DSL of [`ARCH-MODULE-RULES.md`](ARCH-MODULE-RULES.md) (v2) and the
 DSL sketch in [`ARCHITECTURE-RULES.md`](ARCHITECTURE-RULES.md) §3.
@@ -742,10 +741,10 @@ unversioned note; the shape is in §7):
 
 ## 11. Module structure as a declared tree (v5 proposal)
 
-> **Status.** Under review; deliberately not implemented. The code and Appendix A still
-> describe v4: package `visible`, module `visibility`, and the `self:` / `any:` / `other:`
-> dependency prefixes. If this section is adopted, those module-level mechanisms are
-> deleted, not migrated. The class/package/method rules and the edge table remain.
+> **Status.** Implemented as a prototype in [`structure.rs`](../crates/groovylint-arch/src/structure.rs).
+> The code still keeps the v4 module vocabulary for compatibility. The group/role
+> binder, role references, required/max checks and dependency findings are live; nested
+> groups, baseline and export-like qualified boundaries remain open.
 
 ### 11.1 Why describe the tree instead of the modules
 

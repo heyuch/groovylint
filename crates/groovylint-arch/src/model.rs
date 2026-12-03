@@ -387,11 +387,46 @@ pub struct ProjectConfig {
     pub severity: Severity,
 }
 
+/// A role reference in a module structure.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RoleRef {
+    /// A role of the same group instance.
+    Self_(String),
+    /// The same role in every other instance of this group.
+    Peer(String),
+    /// A role of a named group.
+    Group(String, String),
+}
+
+/// One role in a repeated module structure.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StructureRole {
+    pub id: String,
+    /// Named module target from `[targets]`.
+    pub target: String,
+    pub required: bool,
+    pub max: usize,
+    pub depends: Vec<RoleRef>,
+}
+
+/// A repeated module structure (a group template).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StructureGroup {
+    pub id: String,
+    /// Target selecting candidate root modules.
+    pub match_target: TargetRef,
+    /// Roles that must be present for a candidate to be an instance.
+    pub require_roles: Vec<String>,
+    pub roles: Vec<StructureRole>,
+    pub because: Option<String>,
+}
+
 /// A parsed architecture configuration.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ArchConfig {
     pub version: u32,
     pub project: ProjectConfig,
     pub targets: BTreeMap<String, Target>,
+    pub structures: Vec<StructureGroup>,
     pub rules: Vec<Rule>,
 }

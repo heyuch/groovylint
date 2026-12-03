@@ -40,6 +40,9 @@ pub fn check(config: &ArchConfig, project: &Project) -> Vec<ArchFinding> {
     for rule in &config.rules {
         evaluator.evaluate_rule(rule);
     }
+    evaluator
+        .findings
+        .extend(crate::structure::check(config, project));
     evaluator.findings.sort_by(|left, right| {
         left.path
             .cmp(&right.path)

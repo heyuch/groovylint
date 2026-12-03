@@ -14,8 +14,8 @@ use crate::model::{
     AnnotationArgument, ArchConfig, ClassKind, ClassPredicate, ClassTarget, ConstantSpec,
     Constraint, Count, FieldPredicate, MemberKind, MemberPredicate, MethodPredicate, MethodTarget,
     Modifier, ModulePredicate, ModuleTarget, Must, PackagePredicate, PackageTarget, ParamPredicate,
-    PatternList, ProjectConfig, Rule, Severity, SourceSet, Target, TargetRef, TargetType,
-    TypeValue, Visibility,
+    PatternList, ProjectConfig, RoleRef, Rule, Severity, SourceSet, StructureGroup, StructureRole,
+    Target, TargetRef, TargetType, TypeValue, Visibility,
 };
 
 /// Parse an architecture configuration from TOML.
@@ -49,6 +49,11 @@ pub fn parse(source: &str) -> Result<ArchConfig> {
         targets = parse_targets(value, "targets")?;
     }
 
+    let mut structures = Vec::new();
+    if let Some(value) = reader.take("structure") {
+        structures = parse_structure(value, "structure")?;
+    }
+
     let mut rules = Vec::new();
     if let Some(value) = reader.take("rule") {
         for (index, value) in as_array(value, "rule")?.into_iter().enumerate() {
@@ -65,6 +70,7 @@ pub fn parse(source: &str) -> Result<ArchConfig> {
         version,
         project,
         targets,
+        structures,
         rules,
     };
     validate(&config)?;
@@ -269,6 +275,133 @@ fn parse_nested_method(value: Value, path: &str) -> Result<MethodTarget> {
         Target::Method(target) => Ok(target),
         _ => Err(ParseError::new(path, "expected a method target")),
     }
+}
+
+fn parse_structure(value: Value, path: &str) -> Result<Vec<StructureGroup>> {
+    let mut reader = Reader::new(path, as_table(value, path)?);
+    let groups = reader.required("group")?;
+    let groups = as_array(groups, &format!("{path}.group"))?
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| parse_structure_group(value, &format!("{path}.group[{index}]")))
+        .collect::<Result<Vec<_>>>()?;
+    reader.finish()?;
+    Ok(groups)
+}
+
+fn parse_structure_group(value: Value, path: &str) -> Result<StructureGroup> {
+    let mut reader = Reader::new(path, as_table(value, path)?);
+    let id = reader.required_string("id")?;
+    if id.trim().is_empty() {
+        return Err(ParseError::new(
+            format!("{path}.id"),
+            "group id must not be empty",
+        ));
+    }
+    let match_target = parse_ref(reader.required("match")?, &format!("{path}.match"))?;
+    let require_roles = reader
+        .take("require")
+        .map(|value| {
+            let mut reader = Reader::new(
+                format!("{path}.require"),
+                as_table(value, &format!("{path}.require"))?,
+            );
+            let roles = parse_strings(reader.required("roles")?, &format!("{path}.require.roles"))?;
+            reader.finish()?;
+            Ok::<_, ParseError>(roles)
+        })
+        .transpose()?
+        .unwrap_or_default();
+    let because = reader
+        .take("because")
+        .map(|value| as_string(value, &format!("{path}.because")))
+        .transpose()?;
+    let roles = reader
+        .take("role")
+        .map(|value| {
+            as_array(value, &format!("{path}.role"))?
+                .into_iter()
+                .enumerate()
+                .map(|(index, value)| parse_structure_role(value, &format!("{path}.role[{index}]")))
+                .collect::<Result<Vec<_>>>()
+        })
+        .transpose()?
+        .unwrap_or_default();
+    reader.finish()?;
+    Ok(StructureGroup {
+        id,
+        match_target,
+        require_roles,
+        roles,
+        because,
+    })
+}
+
+fn parse_structure_role(value: Value, path: &str) -> Result<StructureRole> {
+    let mut reader = Reader::new(path, as_table(value, path)?);
+    let target = reader.required_string("target")?;
+    let id = reader
+        .take("id")
+        .map(|value| as_string(value, &format!("{path}.id")))
+        .transpose()?
+        .unwrap_or_else(|| target.clone());
+    if id.trim().is_empty() {
+        return Err(ParseError::new(
+            format!("{path}.id"),
+            "role id must not be empty",
+        ));
+    }
+    let required = reader
+        .take("required")
+        .map(|value| as_bool(value, &format!("{path}.required")))
+        .transpose()?
+        .unwrap_or(false);
+    let max = reader
+        .take("max")
+        .map(|value| as_usize(value, &format!("{path}.max")))
+        .transpose()?
+        .unwrap_or(1);
+    let depends = reader
+        .take("depends")
+        .map(|value| parse_role_refs(value, &format!("{path}.depends")))
+        .transpose()?
+        .unwrap_or_default();
+    reader.finish()?;
+    Ok(StructureRole {
+        id,
+        target,
+        required,
+        max,
+        depends,
+    })
+}
+
+fn parse_role_refs(value: Value, path: &str) -> Result<Vec<RoleRef>> {
+    as_array(value, path)?
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| parse_role_ref(value, &format!("{path}[{index}]")))
+        .collect()
+}
+
+fn parse_role_ref(value: Value, path: &str) -> Result<RoleRef> {
+    let text = as_string(value, path)?;
+    if let Some(rest) = text.strip_prefix("self.") {
+        return Ok(RoleRef::Self_(rest.to_string()));
+    }
+    if let Some(rest) = text.strip_prefix("peer.") {
+        return Ok(RoleRef::Peer(rest.to_string()));
+    }
+    if let Some(rest) = text.strip_prefix("group:") {
+        let (group, role) = rest.split_once('.').ok_or_else(|| {
+            ParseError::new(path, "group role reference must be `group:<group>.<role>`")
+        })?;
+        return Ok(RoleRef::Group(group.to_string(), role.to_string()));
+    }
+    Err(ParseError::new(
+        path,
+        "role reference must be self.<role>, peer.<role>, or group:<group>.<role>",
+    ))
 }
 
 fn parse_rule(value: &Value, path: &str, default_severity: Severity) -> Result<Rule> {
@@ -858,6 +991,7 @@ fn validate(config: &ArchConfig) -> Result<()> {
     for (name, target) in &config.targets {
         validate_target(target, config, &format!("targets.{name}"))?;
     }
+    validate_structures(config)?;
     let mut ids = BTreeSet::new();
     for (index, rule) in config.rules.iter().enumerate() {
         let path = format!("rule[{index}]");
@@ -1073,6 +1207,101 @@ fn validate_constraint(constraint: &Constraint, config: &ArchConfig, path: &str)
             }
         }
         _ => {}
+    }
+    Ok(())
+}
+
+fn validate_structures(config: &ArchConfig) -> Result<()> {
+    let mut group_ids = BTreeSet::new();
+    for (index, group) in config.structures.iter().enumerate() {
+        let path = format!("structure.group[{index}]");
+        if !group_ids.insert(group.id.clone()) {
+            return Err(ParseError::new(
+                format!("{path}.id"),
+                format!("duplicate group id `{}`", group.id),
+            ));
+        }
+        let match_type =
+            resolve_target_type(&group.match_target, config, &format!("{path}.match"))?;
+        if match_type != TargetType::Module {
+            return Err(ParseError::new(
+                format!("{path}.match"),
+                "structure.group.match must be a module target",
+            ));
+        }
+        let mut role_ids = BTreeSet::new();
+        for (role_index, role) in group.roles.iter().enumerate() {
+            let role_path = format!("{path}.role[{role_index}]");
+            if !role_ids.insert(role.id.clone()) {
+                return Err(ParseError::new(
+                    format!("{role_path}.id"),
+                    format!("duplicate role id `{}`", role.id),
+                ));
+            }
+            if role.max == 0 {
+                return Err(ParseError::new(
+                    format!("{role_path}.max"),
+                    "role max must be greater than zero",
+                ));
+            }
+            let Some(target) = config.targets.get(&role.target) else {
+                return Err(ParseError::new(
+                    format!("{role_path}.target"),
+                    format!("unknown target name `{}`", role.target),
+                ));
+            };
+            if target.target_type() != TargetType::Module {
+                return Err(ParseError::new(
+                    format!("{role_path}.target"),
+                    format!("role target `{}` is not a module target", role.target),
+                ));
+            }
+        }
+        for required in &group.require_roles {
+            if !role_ids.contains(required) {
+                return Err(ParseError::new(
+                    format!("{path}.require.roles"),
+                    format!("require role `{required}` is not declared in this group"),
+                ));
+            }
+        }
+        for (role_index, role) in group.roles.iter().enumerate() {
+            for (dep_index, dependency) in role.depends.iter().enumerate() {
+                let dep_path = format!("{path}.role[{role_index}].depends[{dep_index}]");
+                match dependency {
+                    RoleRef::Self_(name) | RoleRef::Peer(name) => {
+                        if !role_ids.contains(name) {
+                            return Err(ParseError::new(
+                                dep_path,
+                                format!("unknown role `{name}`"),
+                            ));
+                        }
+                    }
+                    RoleRef::Group(group_id, role_name) => {
+                        let Some(target_group) = config
+                            .structures
+                            .iter()
+                            .find(|candidate| candidate.id == *group_id)
+                        else {
+                            return Err(ParseError::new(
+                                dep_path,
+                                format!("unknown group `{group_id}`"),
+                            ));
+                        };
+                        if !target_group
+                            .roles
+                            .iter()
+                            .any(|candidate| candidate.id == *role_name)
+                        {
+                            return Err(ParseError::new(
+                                dep_path,
+                                format!("group `{group_id}` has no role `{role_name}`"),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
     }
     Ok(())
 }

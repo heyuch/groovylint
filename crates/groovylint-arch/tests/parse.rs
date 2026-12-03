@@ -350,3 +350,53 @@ notDependOn = ["domain-module"]
     assert!(plan.contains(groovylint_arch::FactPlan::IMPORTS));
     assert!(plan.contains(groovylint_arch::FactPlan::TYPE_REFS));
 }
+
+#[test]
+fn parses_structure_groups_and_roles() {
+    let config = parse(
+        r#"
+version = 1
+[targets]
+api = { type = "module", name = "*-api" }
+application = { type = "module", name = "*-application" }
+domain = { type = "module", name = "*-domain" }
+shared = { type = "module", name = "*-shared-models" }
+[[structure.group]]
+id = "biz"
+match = { type = "module", path = "*" }
+require = { roles = ["domain"] }
+because = "same shape"
+[[structure.group.role]]
+id = "api"
+target = "api"
+required = true
+max = 1
+depends = ["self.application", "peer.shared"]
+[[structure.group.role]]
+id = "application"
+target = "application"
+max = 1
+depends = []
+[[structure.group.role]]
+id = "domain"
+target = "domain"
+required = true
+max = 1
+depends = ["self.shared"]
+[[structure.group.role]]
+id = "shared"
+target = "shared"
+max = 1
+depends = []
+"#,
+    )
+    .expect("structure config");
+    assert_eq!(config.structures.len(), 1);
+    assert_eq!(config.structures[0].id, "biz");
+    assert_eq!(config.structures[0].roles.len(), 4);
+    assert_eq!(config.structures[0].roles[0].target, "api");
+    assert!(matches!(
+        config.structures[0].roles[0].depends[0],
+        groovylint_arch::RoleRef::Self_(_)
+    ));
+}

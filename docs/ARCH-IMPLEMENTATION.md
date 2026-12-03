@@ -1,15 +1,14 @@
 # Architecture rules: working implementation
 
-Status: **v4 prototype implemented** (2026-11-27). The model and parser are in
-[`crates/groovylint-arch`](../crates/groovylint-arch); the design vocabulary is
-[`ARCH-RULE-MODEL.md`](ARCH-RULE-MODEL.md). This document describes what the
-current runtime actually does, which rules are covered, and where the prototype
+Status: **v5 module structure is implemented as a prototype** (2026-12-04). The model
+and parser are in [`crates/groovylint-arch`](../crates/groovylint-arch); the design
+vocabulary is [`ARCH-RULE-MODEL.md`](ARCH-RULE-MODEL.md). This document describes what
+the current runtime actually does, which rules are covered, and where the prototype
 deliberately stops.
 
-> **Not implemented yet:** the v5 module-structure proposal in
-> [`ARCH-RULE-MODEL.md`](ARCH-RULE-MODEL.md) §11 (`[[structure.group]]` / roles /
-> `self` / `peer` / `group:`). The code still uses the v4 module vocabulary
-> (`visibility`, module `dependOnlyOn` / `notDependOn`, `children` / `counts`).
+The v4 module vocabulary (`visibility`, module `dependOnlyOn` / `notDependOn`,
+`children` / `counts`) is still present for compatibility, but a config that declares
+`[[structure.group]]` uses the v5 group/role model for module dependencies.
 
 ## 1. Usage
 
@@ -171,6 +170,57 @@ Target predicate support:
 `kind` is the class/interface/trait/enum/annotation/record selector. It can be
 combined with `type = "class"` without a key collision.
 
+## 4.1 Module structure (`[[structure.group]]`)
+
+A structure group binds a repeated module tree. Roles reuse module targets from
+`[targets]`; the role `target` must be a module target.
+
+```toml
+[targets]
+api = { type = "module", name = "*-api" }
+domain = { type = "module", name = "*-domain" }
+
+[[structure.group]]
+id = "biz"
+match = { type = "module", path = "*" }
+require = { roles = ["domain"] }
+
+  [[structure.group.role]]
+  id = "api"
+  target = "api"
+  required = true
+  max = 1
+  depends = ["self.application", "self.shared", "peer.shared"]
+
+  [[structure.group.role]]
+  id = "domain"
+  target = "domain"
+  required = true
+  max = 1
+  depends = ["self.shared"]
+```
+
+Supported role references:
+
+- `self.<role>` — the same group instance;
+- `peer.<role>` — other instances of the same group;
+- `group:<id>.<role>` — a role of a named group.
+
+The runtime binds each group root to its direct child modules, scopes each role target
+to those children, validates `required` / `max`, and reports:
+
+- dependency edges not permitted by the source role's `depends`;
+- missing required roles;
+- role cardinality violations;
+- modules not claimed by any structure group.
+
+The group root is a module target (`match`); a role target is **not** redefined in the
+structure block. Class/package rules can reuse the same target, e.g.
+`domain-class = { type = "class", in = "domain" }`.
+
+Structure evaluation is in [`structure.rs`](../crates/groovylint-arch/src/structure.rs).
+It uses the existing module index and deduplicated class → class edge table.
+
 ## 5. Constraint coverage
 
 Implemented:
@@ -215,6 +265,13 @@ single source span.
   ambiguous wildcard imports are simplified.
 - **No baseline.** `severity` works; a baseline file and `arch lint-config` /
   `arch doctor` are not implemented yet.
+- **Structure groups are one level deep.** Direct child modules are bound; nested
+  groups and the `all.` role scope are still open.
+- **Unmodelled modules are warnings.** They are visible but not yet baseline-aware.
+- **Structure targets are module-only.** External libraries remain package/class
+  `notDependOn` rules; they are not part of a group.
+- **No export/opens model.** A role boundary is expressed by omission from `depends`;
+  Java `exports`-style qualified exports are not implemented.
 - **No Gradle settings integration.** Module ownership comes from the nearest
   build file and command root.
 - **FactPlan is coarse.** It selects fact categories, not individual fields or
@@ -390,9 +447,8 @@ The synthetic fixtures cover:
 Speed went first (§8.3) because a run measured in minutes cannot be iterated on. What
 is left is correctness, then completeness:
 
-1. **Decide and implement the v5 module structure** in
-   [`ARCH-RULE-MODEL.md`](ARCH-RULE-MODEL.md) §11. This is the next design gate; G1
-   below is superseded if §11 is adopted.
+1. ~~**Implement the v5 module structure**~~: the group/role binder and dependency
+   evaluator are in place. Extend it with nested groups and baseline in follow-ups.
 2. ~~**Make it fast.**~~ D5 is done (§8.3): 34x, same findings. It went first because
    every later fix needs a run short enough to iterate on.
 2. ~~**Make the diagnostics land.**~~ D1, D2, D3 and D6 are done: findings point at the

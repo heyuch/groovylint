@@ -64,6 +64,12 @@ impl FactPlan {
                 plan = plan.union(constraint_requirements(constraint));
             }
         }
+        if !config.structures.is_empty() {
+            plan = plan
+                .union(FactPlan::CLASSES)
+                .union(FactPlan::TYPE_REFS)
+                .union(FactPlan::IMPORTS);
+        }
         plan
     }
 }
