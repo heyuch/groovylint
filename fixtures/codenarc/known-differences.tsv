@@ -203,13 +203,9 @@ SpaceAfterMethodCallName/012.groovy	ours-parser: our parser rejects this syntax
 SpaceAfterOpeningBrace/*	ours-parser: our parser rejects this syntax
 SpaceAroundClosureArrow/*	ours-parser: our parser rejects this syntax
 SpaceAroundMapEntryColon/*	ours-parser: our parser rejects this syntax
-SpaceAroundOperator/006.groovy	missed: we do not report this case yet
-SpaceAroundOperator/010.groovy	missed: we do not report this case yet
-SpaceAroundOperator/011.groovy	other-line: the rule fires but on a different line
 SpaceAroundOperator/012.groovy	ours-parser: our parser rejects this syntax
-SpaceAroundOperator/013.groovy	missed: we do not report this case yet
-SpaceAroundOperator/018.groovy	false-positive: we report a case CodeNarc allows
-SpaceAroundOperator/020.groovy	false-positive: we report a case CodeNarc allows
+SpaceAroundOperator/017.groovy	missed: we do not report this case yet
+SpaceAroundOperator/019.groovy	missed: we do not report this case yet
 SpaceAroundOperator/021.groovy	ours-parser: our parser rejects this syntax
 SpaceBeforeCommentDelimiter/001.groovy	false-positive: we report a case CodeNarc allows
 SpaceBeforeCommentDelimiter/004.groovy	ours-parser: our parser rejects this syntax

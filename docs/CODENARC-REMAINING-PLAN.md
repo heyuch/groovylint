@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2507 matching CodeNarc
- 309 known differences
+2511 matching CodeNarc
+ 305 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -236,6 +236,10 @@ Phase 2, semantic/type:
 - Phase 1 continued: `SpaceAfterClosingBrace` and `SpaceBeforeClosingBrace`
   now handle class braces, empty blocks, collection-valued closures, config
   flags and start-line reporting. All non-parser cases pass.
+- `SpaceAroundOperator` now handles ternary `?`/`:`, Elvis, bitwise and shift
+  operators, plus the parameter-default assignment property. Four cases pass;
+  two fixtures are internally inconsistent about that property and two are
+  parser-blocked.
 - Fixed `UnnecessaryNullCheckBeforeInstanceOf` in both operand orders and
   `UnnecessaryParenthesesForMethodCallWithClosure` for receiver-qualified
   calls.
@@ -243,7 +247,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2507 matching
- 309 known differences
+2511 matching
+ 305 known differences
   55 parser-blocked
 ```

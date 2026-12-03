@@ -1415,7 +1415,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "Binary operators should be surrounded by whitespace.",
             ),
-            || RuleInstanceImpl::Token(Box::new(SpaceAroundOperatorRule)),
+            || RuleInstanceImpl::Token(Box::new(SpaceAroundOperatorRule::default())),
         ),
         descriptor(
             RuleMeta::new(
@@ -2146,15 +2146,97 @@ impl TokenRule for SpaceInsideParenthesesRule {
 }
 
 /// Flags binary operators without surrounding whitespace.
-pub struct SpaceAroundOperatorRule;
+#[derive(Default)]
+pub struct SpaceAroundOperatorRule {
+    ternary_depth: usize,
+    paren_depth: usize,
+    ignore_parameter_default: Option<bool>,
+}
 
-impl Rule for SpaceAroundOperatorRule {}
+impl Rule for SpaceAroundOperatorRule {
+    fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
+        self.ignore_parameter_default = properties
+            .get("ignoreParameterDefaultValueAssignments")
+            .map(|value| value != "false");
+        Ok(())
+    }
+}
 
 impl TokenRule for SpaceAroundOperatorRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
         let source = context.source.text();
         for (index, token) in context.tokens.iter().enumerate() {
+            match token.kind {
+                TokenKind::LeftParen => {
+                    self.paren_depth += 1;
+                    continue;
+                }
+                TokenKind::RightParen => {
+                    self.paren_depth = self.paren_depth.saturating_sub(1);
+                    continue;
+                }
+                _ => {}
+            }
+            if token.kind == TokenKind::Question {
+                let (Some(previous), Some(next)) = (
+                    index.checked_sub(1).and_then(|at| context.tokens.get(at)),
+                    context.tokens.get(index + 1),
+                ) else {
+                    continue;
+                };
+                if !can_end_expression(previous.kind) {
+                    continue;
+                }
+                let before = gap(source, previous.span.end, token.span.start);
+                let after = gap(source, token.span.end, next.span.start);
+                let before_ok = !before.is_empty() || previous.kind == TokenKind::Newline;
+                let after_ok = !after.is_empty() || next.kind == TokenKind::Newline;
+                if !(before_ok && after_ok) {
+                    report_line(
+                        context,
+                        sink,
+                        line_of(context, token.span.start),
+                        "The operator is not surrounded by whitespace",
+                    );
+                }
+                self.ternary_depth += 1;
+                continue;
+            }
+            if token.kind == TokenKind::Colon && self.ternary_depth > 0 {
+                let (Some(previous), Some(next)) = (
+                    index.checked_sub(1).and_then(|at| context.tokens.get(at)),
+                    context.tokens.get(index + 1),
+                ) else {
+                    continue;
+                };
+                let before = gap(source, previous.span.end, token.span.start);
+                let after = gap(source, token.span.end, next.span.start);
+                let before_ok = !before.is_empty() || previous.kind == TokenKind::Newline;
+                let after_ok = !after.is_empty() || next.kind == TokenKind::Newline;
+                if !(before_ok && after_ok) {
+                    report_line(
+                        context,
+                        sink,
+                        line_of(context, token.span.start),
+                        "The operator is not surrounded by whitespace",
+                    );
+                }
+                self.ternary_depth = self.ternary_depth.saturating_sub(1);
+                continue;
+            }
             if !is_binary_operator(token.kind) {
+                continue;
+            }
+            if token.kind == TokenKind::Assign
+                && self.paren_depth > 0
+                && self.ignore_parameter_default != Some(false)
+                && index >= 2
+                && context.tokens[index - 1].kind == TokenKind::Ident
+                && matches!(
+                    context.tokens[index - 2].kind,
+                    TokenKind::Ident | TokenKind::Def
+                )
+            {
                 continue;
             }
             let (Some(previous), Some(next)) = (
@@ -2220,5 +2302,11 @@ fn is_binary_operator(kind: TokenKind) -> bool {
             | TokenKind::Ge
             | TokenKind::AndAnd
             | TokenKind::OrOr
+            | TokenKind::Amp
+            | TokenKind::Pipe
+            | TokenKind::Caret
+            | TokenKind::ShiftLeft
+            | TokenKind::ShiftRight
+            | TokenKind::Elvis
     )
 }
