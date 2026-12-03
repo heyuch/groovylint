@@ -1,10 +1,15 @@
 # Architecture rules: working implementation
 
-Status: **prototype implemented** (2026-11-27). The model and parser are in
+Status: **v4 prototype implemented** (2026-11-27). The model and parser are in
 [`crates/groovylint-arch`](../crates/groovylint-arch); the design vocabulary is
 [`ARCH-RULE-MODEL.md`](ARCH-RULE-MODEL.md). This document describes what the
 current runtime actually does, which rules are covered, and where the prototype
 deliberately stops.
+
+> **Not implemented yet:** the v5 module-structure proposal in
+> [`ARCH-RULE-MODEL.md`](ARCH-RULE-MODEL.md) §11 (`[[structure.group]]` / roles /
+> `self` / `peer` / `group:`). The code still uses the v4 module vocabulary
+> (`visibility`, module `dependOnlyOn` / `notDependOn`, `children` / `counts`).
 
 ## 1. Usage
 
@@ -385,7 +390,10 @@ The synthetic fixtures cover:
 Speed went first (§8.3) because a run measured in minutes cannot be iterated on. What
 is left is correctness, then completeness:
 
-1. ~~**Make it fast.**~~ D5 is done (§8.3): 34x, same findings. It went first because
+1. **Decide and implement the v5 module structure** in
+   [`ARCH-RULE-MODEL.md`](ARCH-RULE-MODEL.md) §11. This is the next design gate; G1
+   below is superseded if §11 is adopted.
+2. ~~**Make it fast.**~~ D5 is done (§8.3): 34x, same findings. It went first because
    every later fix needs a run short enough to iterate on.
 2. ~~**Make the diagnostics land.**~~ D1, D2, D3 and D6 are done: findings point at the
    declaration, annotation names may be written in full, dependencies come from one
@@ -394,8 +402,8 @@ is left is correctness, then completeness:
 3. **Make the pattern language honest.** D4, and the `x.**` question it raises: state
    whether `**` includes the node itself, implement it that way, and let
    `arch validate` reject a target that matches nothing.
-4. **Add the one missing relation.** G1 (`other:`), which unblocks the three
-   cross-module rules of the catalog.
+4. ~~**Add the one missing relation.**~~ G1 (`other:`) is superseded by the
+   module-structure proposal in `ARCH-RULE-MODEL.md` §11; do not implement it twice.
 5. **Close the small gaps.** G4 (`except` on targets), G2 (meta-annotation), G3
    (supertype closure) — each is a few lines once the model above is settled.
 6. Add Java source facts or explicitly gate architecture rules to Groovy.
