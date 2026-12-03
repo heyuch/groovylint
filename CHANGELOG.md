@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cast, ternary and unused-variable cases, plus the second pass over package
   formatting, JUnit setup/teardown, last-element access, reentrant locks,
   implicit Boolean returns, duplicate strings and deprecated Immutable. Fixture
-  ledger is now 2487 matching / 329 known differences.
+  ledger is now 2489 matching / 327 known differences.
 - Architecture rules: a typed TOML target/rule model, FileFacts extraction,
   project index, dependency graph, target matchers, most shape/dependency/
   composition constraints, a `FactPlan`, fused FileFacts collection in the

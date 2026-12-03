@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2487 matching CodeNarc
- 329 known differences
+2489 matching CodeNarc
+ 327 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -25,7 +25,7 @@ attempt is reverted and recorded below instead of being hidden in the ledger.
 |---|---|---|---:|---|
 | 1 | Trivia / token stream | `Space*`, `Indentation`, `TrailingComma`, blank-line rules | 80 | partial |
 | 2 | Semantic index / types | `ImplementationAsType`, `MissingOverrideAnnotation`, `CloseWithoutCloseable`, JDBC/Date/logger rules | 50 | partial |
-| 3 | Scope / binding graph | unused variables, parameters, imports, private members | 18 | partial |
+| 3 | Scope / binding graph | unused variables, parameters, imports, private members | 18 | complete |
 | 4 | Control flow / dataflow | unnecessary if/null checks, duplicate constants, instance checks | 25 | pending |
 | 5 | Parser / AST completeness | destructuring, `var`, modifier order, empty statements, labels, map colons | 55+ | pending |
 | 6 | Rule configuration model | `IllegalClassMember`, `FieldName`, `NoDef`, package/path rules | 20 | pending |
@@ -228,6 +228,9 @@ Phase 2, semantic/type:
   - each method gets its own used-name set;
   - implicit closure calls count as references, while `this.method()` does not.
   All 3 remaining cases pass.
+- `UnusedPrivateMethod` now includes script-level private methods.
+- `UnusedPrivateMethodParameter` now honors anonymous-class references.
+  Phase 3 is complete.
 - Fixed `UnnecessaryNullCheckBeforeInstanceOf` in both operand orders and
   `UnnecessaryParenthesesForMethodCallWithClosure` for receiver-qualified
   calls.
@@ -235,7 +238,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2487 matching
- 329 known differences
+2489 matching
+ 327 known differences
   55 parser-blocked
 ```

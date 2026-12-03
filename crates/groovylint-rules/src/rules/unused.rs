@@ -400,6 +400,23 @@ impl FileRule for UnusedPrivateMethodRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
         let (used, member_names) = collect_names(context.script);
         let mut reported = BTreeSet::new();
+        for item in &context.script.items {
+            let Item::Method(method) = item else {
+                continue;
+            };
+            if !method.is_private
+                || self.is_ignored(method)
+                || used.contains(&method.name)
+                || reported.contains(&method.name)
+            {
+                continue;
+            }
+            reported.insert(method.name.clone());
+            sink.report(
+                method.span,
+                format!("The method {} is not used within the class", method.name),
+            );
+        }
         for class in classes_in_script(context.script) {
             for method in private_methods(class) {
                 if method.name == class.name {
@@ -444,6 +461,54 @@ impl UnusedPrivateMethodRule {
     }
 }
 
+fn text_contains_identifier(text: &str, name: &str) -> bool {
+    let bytes = text.as_bytes();
+    let target = name.as_bytes();
+    let mut index = 0;
+    while index + target.len() <= bytes.len() {
+        if &bytes[index..index + target.len()] == target {
+            let before_ok = index == 0
+                || !(bytes[index - 1].is_ascii_alphanumeric() || bytes[index - 1] == b'_');
+            let after = bytes.get(index + target.len()).copied();
+            let after_ok = after.is_none_or(|byte| !(byte.is_ascii_alphanumeric() || byte == b'_'));
+            if before_ok && after_ok {
+                return true;
+            }
+        }
+        index += 1;
+    }
+    false
+}
+
+fn anonymous_class_mentions(script: &Script, source: &str, name: &str) -> bool {
+    struct Finder<'a> {
+        source: &'a str,
+        name: &'a str,
+        found: bool,
+    }
+    impl AstVisitor for Finder<'_> {
+        fn enter(&mut self, node: NodeRef<'_>) {
+            if let NodeRef::Expr(expr) = node
+                && let ExprKind::New { body: Some(_), .. } = &expr.kind
+                && self
+                    .source
+                    .get(expr.span.range())
+                    .is_some_and(|text| text_contains_identifier(text, self.name))
+            {
+                self.found = true;
+            }
+        }
+        fn exit(&mut self, _node: NodeRef<'_>) {}
+    }
+    let mut finder = Finder {
+        source,
+        name,
+        found: false,
+    };
+    traverse::walk_script(script, &mut finder);
+    finder.found
+}
+
 /// Flags parameters of private methods that the body never reads.
 pub struct UnusedPrivateMethodParameterRule {
     ignored_pattern: regex::Regex,
@@ -474,7 +539,13 @@ impl FileRule for UnusedPrivateMethodParameterRule {
             for method in private_methods(class) {
                 let used = names_in_method(method, &declared_class_names(context.script));
                 for param in &method.params {
-                    if used.contains(&param.name) {
+                    if used.contains(&param.name)
+                        || anonymous_class_mentions(
+                            context.script,
+                            context.source.text(),
+                            &param.name,
+                        )
+                    {
                         continue;
                     }
                     if self.ignored_pattern.is_match(&param.name) {
