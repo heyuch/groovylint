@@ -4,6 +4,9 @@ This document is the durable work log for the remaining CodeNarc fixture
 differences.  It is deliberately organized by missing *mechanism*, not by rule,
 because most of the remaining rules share the same underlying gap.
 
+Final review and prioritized next steps:
+[CODENARC-FINAL-REVIEW.md](CODENARC-FINAL-REVIEW.md).
+
 ## Current baseline
 
 ```text
@@ -27,9 +30,9 @@ attempt is reverted and recorded below instead of being hidden in the ledger.
 | 2 | Semantic index / types | `ImplementationAsType`, `MissingOverrideAnnotation`, `CloseWithoutCloseable`, JDBC/Date/logger rules | 50 | partial |
 | 3 | Scope / binding graph | unused variables, parameters, imports, private members | 18 | complete |
 | 4 | Control flow / dataflow | unnecessary if/null checks, duplicate constants, instance checks | 25 | partial |
-| 5 | Parser / AST completeness | destructuring, `var`, modifier order, empty statements, labels, map colons | 55+ | pending |
-| 6 | Rule configuration model | `IllegalClassMember`, `FieldName`, `NoDef`, package/path rules | 20 | pending |
-| 7 | Javadoc / comment model | empty and missing Javadoc tag rules | 10 | pending |
+| 5 | Parser / AST completeness | destructuring, `var`, modifier order, empty statements, labels, map colons | 55+ | blocked |
+| 6 | Rule configuration model | `IllegalClassMember`, `FieldName`, `NoDef`, package/path rules | 20 | partial |
+| 7 | Javadoc / comment model | empty and missing Javadoc tag rules | 10 | partial |
 | 8 | Metrics / external data | `CrapMetric`, size/count edge cases | 5 | pending |
 
 The counts overlap: a rule can need both parser and semantic information.

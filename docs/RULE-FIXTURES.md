@@ -1,5 +1,8 @@
 # Rule fixtures taken from CodeNarc
 
+Current final review:
+[CODENARC-FINAL-REVIEW.md](CODENARC-FINAL-REVIEW.md).
+
 Coverage of the real codebase proves a rule is *useful*; it does not prove the rule
 is *correct*. CodeNarc ships a fixture for every rule it tests, and those fixtures are
 what this corpus is made of.
