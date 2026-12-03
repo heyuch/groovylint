@@ -48,22 +48,40 @@ impl ReferenceSpec {
 
 /// Checks one file for references to a spec's types.
 fn check_script(script: &Script, spec: ReferenceSpec, sink: &mut DiagnosticSink<'_>) {
+    let is_jdbc = |path: &str| path.starts_with("java.sql.") || path.starts_with("javax.sql.");
+    let shadowed = script
+        .imports
+        .iter()
+        .any(|import| spec.matches(&import.path) && !is_jdbc(&import.path));
+    let jdbc_import = script
+        .imports
+        .iter()
+        .any(|import| spec.matches(&import.path) && is_jdbc(&import.path));
     // `CodeNarc` reports the import itself, not only its usages.
     for import in &script.imports {
-        if let Some(name) = matched_import(import, spec) {
+        if let Some(name) = matched_import(import, spec)
+            && (is_jdbc(&import.path) || !shadowed)
+        {
             sink.report(import.span, spec.message(name));
         }
     }
 
     for reference in crate::rules::types::type_references(script) {
-        if spec.matches(&reference.name) {
-            sink.report(reference.span, spec.message(&reference.name));
+        if !spec.matches(&reference.name) {
+            continue;
         }
+        if reference.name.contains('.') && !is_jdbc(&reference.name) {
+            continue;
+        }
+        if !reference.name.contains('.') && shadowed && !jdbc_import {
+            continue;
+        }
+        sink.report(reference.span, spec.message(&reference.name));
     }
 }
 
 fn matched_import(import: &ImportDecl, spec: ReferenceSpec) -> Option<&str> {
-    let path = import.path.as_str();
+    let path = import.path.trim_end_matches(".*");
     if spec.matches(path) {
         return Some(path);
     }

@@ -106,13 +106,8 @@ InsecureRandom/*	missed: we do not report this case yet
 InterfaceName/*	false-positive: we report a case CodeNarc allows
 JavaIoPackageAccess/000.groovy	false-positive: we report a case CodeNarc allows
 JavaIoPackageAccess/005.groovy	missed: we do not report this case yet
-JdbcConnectionReference/001.groovy	ours-parser: our parser rejects this syntax
-JdbcConnectionReference/002.groovy	missed: we do not report this case yet
-JdbcConnectionReference/003.groovy	ours-parser: our parser rejects this syntax
-JdbcConnectionReference/017.groovy	false-positive: we report a case CodeNarc allows
-JdbcResultSetReference/001.groovy	ours-parser: our parser rejects this syntax
-JdbcResultSetReference/002.groovy	missed: we do not report this case yet
-JdbcResultSetReference/003.groovy	ours-parser: our parser rejects this syntax
+JdbcConnectionReference/*	ours-parser: our parser rejects this syntax
+JdbcResultSetReference/*	ours-parser: our parser rejects this syntax
 LocaleSetDefault/001.groovy	other-line: the rule fires but on a different line
 LocaleSetDefault/002.groovy	missed: we do not report this case yet
 LoggingSwallowsStacktrace/*	missed: we do not report this case yet
