@@ -5,6 +5,7 @@ import com.acme.policy.shared.PolicyModel
 import com.acme.claim.domain.Claim
 import com.acme.claim.shared.ClaimModel
 
+@ApiSecurity
 class PolicyApi {
     PolicyApplication application
     PolicyModel ownShared

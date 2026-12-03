@@ -442,6 +442,19 @@ The synthetic fixtures cover:
 - module children and counts;
 - CLI text/JSON reporting.
 
+There is also a real, dependency-free Gradle/Groovy monorepo fixture at
+[`fixtures/arch-monorepo`](../fixtures/arch-monorepo/README.md). It contains
+`policy`, `claim` and `refund` business groups, a platform group, all five
+roles per business group, and a generic API-security class rule. The test is
+`crates/groovylint-cli/tests/arch_fixture.rs`; it asserts exactly two findings:
+
+1. `policy-api` reaching `claim-domain` through a field type;
+2. `claim-api` missing `@ApiSecurity`.
+
+`refund` is intentionally present to prove that a new business root needs no
+configuration. `domain -> platform.shared` is allowed through
+`group:platform.shared`, while `domain -> peer.domain` remains forbidden.
+
 ## 10. Next steps
 
 Speed went first (§8.3) because a run measured in minutes cannot be iterated on. What

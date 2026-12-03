@@ -23,15 +23,30 @@ fn real_groovy_monorepo_reports_only_cross_business_domain_dependency() {
     assert_eq!(output.status.code(), Some(1));
     let json: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("valid JSON output");
-    assert_eq!(json["summary"]["total"], 1);
-    assert_eq!(json["files"][0]["diagnostics"][0]["rule"], "structure:biz");
+    assert_eq!(json["summary"]["total"], 2);
+    let diagnostics: Vec<_> = json["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .flat_map(|file| file["diagnostics"].as_array().expect("diagnostics"))
+        .collect();
+    let rules: Vec<_> = diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic["rule"].as_str().expect("rule"))
+        .collect();
+    assert!(rules.contains(&"structure:biz"));
+    assert!(rules.contains(&"api-security"));
+    let structure = diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic["rule"] == "structure:biz")
+        .expect("structure finding");
     assert!(
-        json["files"][0]["diagnostics"][0]["message"]
+        structure["message"]
             .as_str()
             .is_some_and(|message| message.contains("claim.domain.Claim"))
     );
     assert_eq!(
-        json["files"][0]["diagnostics"][0]["help"],
+        structure["help"],
         "api may use its own application/shared and peer shared models"
     );
 }

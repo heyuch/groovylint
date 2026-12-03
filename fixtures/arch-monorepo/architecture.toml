@@ -9,7 +9,7 @@ shared      = { type = "module", name = "*-shared-models" }
 
 [[structure.group]]
 id      = "biz"
-match   = { type = "module", path = "*" }
+match   = { type = "module", path = "*", not = { type = "module", path = "platform" } }
 require = { roles = ["domain"] }
 because = "a business root has api/application/domain/infra/shared children"
 
@@ -33,7 +33,7 @@ because = "a business root has api/application/domain/infra/shared children"
   target   = "domain"
   required = true
   max      = 1
-  depends  = ["self.shared"]
+  depends  = ["self.shared", "group:platform.shared"]
 
   [[structure.group.role]]
   id       = "infra"
@@ -48,3 +48,29 @@ because = "a business root has api/application/domain/infra/shared children"
   required = true
   max      = 1
   depends  = []
+
+[[structure.group]]
+id      = "platform"
+match   = { type = "module", path = "platform" }
+require = { roles = ["shared"] }
+because = "platform supplies shared models to every business group"
+
+  [[structure.group.role]]
+  id       = "shared"
+  target   = "shared"
+  required = true
+  max      = 1
+  because  = "platform shared models are the only cross-group platform API"
+  depends  = []
+
+[targets.api-class]
+type = "class"
+in   = "api"
+
+[[rule]]
+id = "api-security"
+target = "api-class"
+because = "every API entry point declares its security scope"
+
+[rule.must]
+annotatedWith = ["com.acme.ApiSecurity"]
