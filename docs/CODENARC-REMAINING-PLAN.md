@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2542 matching CodeNarc
- 274 known differences
+2548 matching CodeNarc
+ 268 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -271,6 +271,12 @@ Phase 2, semantic/type:
 - JUnit `assert ... : message` checking now honors
   `checkAssertStatements=true`; `JUnitPublicProperty` only treats classes with
   test methods / `@Test` / `TestCase` as test classes. Three more cases pass.
+- Rule configuration attempt: `NoDef.excludeRegex` is implemented, including
+  quoted Spock method names and destructuring names. Three cases pass.
+- Declaration-head scanning for the three `UnnecessaryDef*` rules now uses the
+  line fragment after the previous `;`, and recognizes common explicit types.
+  Three cases pass; two constructor/strictfp cases and five parser cases
+  remain.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -282,7 +288,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2542 matching
- 274 known differences
+2548 matching
+ 268 known differences
   55 parser-blocked
 ```

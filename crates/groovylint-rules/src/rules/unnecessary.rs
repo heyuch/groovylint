@@ -1542,6 +1542,10 @@ const REDUNDANT_WITH_DEF: &[&str] = &[
     "volatile",
     "strictfp",
     "Object",
+    "String",
+    "List",
+    "Map",
+    "Set",
 ];
 
 /// The declaration text up to its value or comment, which is what `CodeNarc` scans.
@@ -1549,8 +1553,14 @@ fn declaration_head<'a>(
     context: &'a FileContext<'_>,
     span: groovylint_core::Span,
 ) -> Option<&'a str> {
-    let text = context.source.text().get(span.range())?;
-    let mut head = text;
+    let line = context.source.line_col(span.start).line;
+    let text = context.source.line_text(line)?;
+    let column = context.source.line_col(span.start).column - 1;
+    let start = text
+        .get(..column.min(text.len()))
+        .and_then(|prefix| prefix.rfind(';'))
+        .map_or(0, |semicolon| semicolon + 1);
+    let mut head = text.get(start..)?.trim_start();
     if let Some(index) = head.find('=') {
         head = &head[..index];
     }

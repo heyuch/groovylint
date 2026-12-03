@@ -69,9 +69,19 @@ impl AstRule for LongLiteralWithLowerCaseLRule {
 #[derive(Default)]
 pub struct NoDefRule {
     classes: ClassStack,
+    exclude: Option<regex::Regex>,
 }
 
-impl Rule for NoDefRule {}
+impl Rule for NoDefRule {
+    fn configure(&mut self, properties: &RuleProperties) -> Result<(), String> {
+        self.exclude = properties
+            .get("excludeRegex")
+            .map(|value| regex::Regex::new(value))
+            .transpose()
+            .map_err(|error| format!("invalid excludeRegex: {error}"))?;
+        Ok(())
+    }
+}
 
 impl AstRule for NoDefRule {
     fn interests(&self) -> NodeMask {
@@ -84,23 +94,40 @@ impl AstRule for NoDefRule {
     fn enter(
         &mut self,
         node: NodeRef<'_>,
-        _context: &FileContext<'_>,
+        context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
         match node {
             NodeRef::Class(_) => self.classes.enter(node),
             NodeRef::Stmt(Stmt::VarDecl(decl)) if decl.type_name.is_none() => {
-                sink.report(decl.span, "def for declaration should not be used");
+                if !self.is_excluded(&decl.name) {
+                    sink.report(decl.span, "def for declaration should not be used");
+                }
             }
             NodeRef::Field(field) if field.type_name.is_none() => {
-                sink.report(field.span, "def should not be used for field type");
+                if !self.is_excluded(&field.name) {
+                    sink.report(field.span, "def should not be used for field type");
+                }
             }
             NodeRef::Method(method) => {
-                if self.is_constructor(method) {
-                    report_dynamic_parameters(method, sink);
+                let text = context
+                    .source
+                    .text()
+                    .get(method.span.range())
+                    .unwrap_or_default();
+                if self.is_excluded(&method.name)
+                    || self
+                        .exclude
+                        .as_ref()
+                        .is_some_and(|pattern| pattern.is_match(text))
+                {
                     return;
                 }
-                report_dynamic_method(method, sink);
+                if self.is_constructor(method) {
+                    report_dynamic_parameters(method, sink, self.exclude.as_ref());
+                    return;
+                }
+                report_dynamic_method(method, sink, self.exclude.as_ref());
             }
             _ => {}
         }
@@ -122,20 +149,36 @@ impl NoDefRule {
     fn is_constructor(&self, method: &MethodDecl) -> bool {
         method.name == self.classes.current()
     }
+
+    fn is_excluded(&self, name: &str) -> bool {
+        self.exclude
+            .as_ref()
+            .is_some_and(|pattern| pattern.is_match(name))
+    }
 }
 
-fn report_dynamic_method(method: &MethodDecl, sink: &mut DiagnosticSink<'_>) {
+fn report_dynamic_method(
+    method: &MethodDecl,
+    sink: &mut DiagnosticSink<'_>,
+    exclude: Option<&regex::Regex>,
+) {
     // `CodeNarc` reports any method without a declared return type, including
     // abstract/interface methods (`@MappingTarget void`-style declarations).
     if method.return_type.is_none() {
         sink.report(method.span, "def for method return type should not be used");
     }
-    report_dynamic_parameters(method, sink);
+    report_dynamic_parameters(method, sink, exclude);
 }
 
-fn report_dynamic_parameters(method: &MethodDecl, sink: &mut DiagnosticSink<'_>) {
+fn report_dynamic_parameters(
+    method: &MethodDecl,
+    sink: &mut DiagnosticSink<'_>,
+    exclude: Option<&regex::Regex>,
+) {
     for param in &method.params {
-        report_dynamic_parameter(param, sink);
+        if !exclude.is_some_and(|pattern| pattern.is_match(&param.name)) {
+            report_dynamic_parameter(param, sink);
+        }
     }
 }
 

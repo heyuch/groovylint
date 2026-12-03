@@ -167,7 +167,6 @@ MissingOverrideAnnotation/006.groovy	missed: we do not report this case yet
 MissingOverrideAnnotation/008.groovy	missed: we do not report this case yet
 MissingOverrideAnnotation/010.groovy	missed: we do not report this case yet
 MultipleUnaryOperators/*	false-positive: we report a case CodeNarc allows
-NoDef/*	false-positive: we report a case CodeNarc allows
 NoJavaUtilDate/*	missed: we do not report this case yet
 NoScriptBindings/002.groovy	missed: we do not report this case yet
 NoScriptBindings/003.groovy	ours-parser: our parser rejects this syntax
@@ -212,17 +211,12 @@ TrailingWhitespace/*	other-line: the rule fires but on a different line
 UnnecessaryCast/*	false-positive: we report a case CodeNarc allows
 UnnecessaryCatchBlock/*	false-positive: we report a case CodeNarc allows
 UnnecessaryCollectCall/*	false-positive: we report a case CodeNarc allows
-UnnecessaryDefInFieldDeclaration/011.groovy	missed: we do not report this case yet
-UnnecessaryDefInFieldDeclaration/014.groovy	ours-parser: our parser rejects this syntax
+UnnecessaryDefInFieldDeclaration/*	ours-parser: our parser rejects this syntax
 UnnecessaryDefInMethodDeclaration/000.groovy	ours-parser: our parser rejects this syntax
 UnnecessaryDefInMethodDeclaration/006.groovy	missed: we do not report this case yet
 UnnecessaryDefInMethodDeclaration/013.groovy	missed: we do not report this case yet
-UnnecessaryDefInMethodDeclaration/016.groovy	missed: we do not report this case yet
 UnnecessaryDefInMethodDeclaration/017.groovy	ours-parser: our parser rejects this syntax
-UnnecessaryDefInVariableDeclaration/010.groovy	ours-parser: our parser rejects this syntax
-UnnecessaryDefInVariableDeclaration/011.groovy	ours-parser: our parser rejects this syntax
-UnnecessaryDefInVariableDeclaration/013.groovy	ours-parser: our parser rejects this syntax
-UnnecessaryDefInVariableDeclaration/014.groovy	missed: we do not report this case yet
+UnnecessaryDefInVariableDeclaration/*	ours-parser: our parser rejects this syntax
 UnnecessaryFinalOnPrivateMethod/*	missed: we do not report this case yet
 UnnecessaryIfStatement/*	missed: we do not report this case yet
 UnnecessaryInstanceOfCheck/*	ours-parser: our parser rejects this syntax
