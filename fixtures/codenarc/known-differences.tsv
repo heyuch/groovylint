@@ -11,7 +11,6 @@
 #
 AbstractClassName/*	false-positive: we report a case CodeNarc allows
 AbstractClassWithoutAbstractMethod/*	false-positive: we report a case CodeNarc allows
-AddEmptyString/*	missed: we do not report this case yet
 AssignCollectionSort/*	missed: we do not report this case yet
 AssignCollectionUnique/*	missed: we do not report this case yet
 AssignmentToStaticFieldFromInstanceMethod/*	other-line: the rule fires but on a different line
@@ -59,12 +58,6 @@ ConsecutiveLiteralAppends/*	false-positive: we report a case CodeNarc allows
 ConsecutiveStringConcatenation/000.groovy	false-positive: we report a case CodeNarc allows
 ConsecutiveStringConcatenation/002.groovy	missed: we do not report this case yet
 ConstantAssertExpression/*	other-line: the rule fires but on a different line
-ConstantIfExpression/005.groovy	other-line: the rule fires but on a different line
-ConstantIfExpression/006.groovy	other-line: the rule fires but on a different line
-ConstantIfExpression/007.groovy	false-positive: we report a case CodeNarc allows
-ConstantTernaryExpression/005.groovy	other-line: the rule fires but on a different line
-ConstantTernaryExpression/006.groovy	other-line: the rule fires but on a different line
-ConstantTernaryExpression/007.groovy	false-positive: we report a case CodeNarc allows
 CrapMetric/*	missed: we do not report this case yet
 DirectConnectionManagement/*	other-line: the rule fires but on a different line
 DoubleCheckedLocking/*	missed: we do not report this case yet
@@ -210,7 +203,6 @@ MissingBlankLineAfterImports/000.groovy	false-positive: we report a case CodeNar
 MissingBlankLineAfterImports/001.groovy	other-line: the rule fires but on a different line
 MissingBlankLineAfterImports/004.groovy	missed: we do not report this case yet
 MissingBlankLineAfterPackage/*	ours-parser: our parser rejects this syntax
-MissingNewInThrowStatement/*	missed: we do not report this case yet
 MissingOverrideAnnotation/001.groovy	missed: we do not report this case yet
 MissingOverrideAnnotation/003.groovy	missed: we do not report this case yet
 MissingOverrideAnnotation/005.groovy	other-line: the rule fires but on a different line
@@ -218,7 +210,6 @@ MissingOverrideAnnotation/006.groovy	missed: we do not report this case yet
 MissingOverrideAnnotation/008.groovy	missed: we do not report this case yet
 MissingOverrideAnnotation/010.groovy	missed: we do not report this case yet
 MultipleUnaryOperators/*	false-positive: we report a case CodeNarc allows
-NestedSynchronization/*	false-positive: we report a case CodeNarc allows
 NoDef/*	false-positive: we report a case CodeNarc allows
 NoJavaUtilDate/001.groovy	false-positive: we report a case CodeNarc allows
 NoJavaUtilDate/002.groovy	other-line: the rule fires but on a different line
@@ -228,7 +219,6 @@ NoScriptBindings/002.groovy	missed: we do not report this case yet
 NoScriptBindings/003.groovy	ours-parser: our parser rejects this syntax
 NoScriptBindings/005.groovy	missed: we do not report this case yet
 NonFinalSubclassOfSensitiveInterface/*	false-positive: we report a case CodeNarc allows
-ObjectOverrideMisspelledMethodName/*	missed: we do not report this case yet
 OptionalCollectionReturnType/*	missed: we do not report this case yet
 PackageName/*	missed: we do not report this case yet
 PackageNameMatchesFilePath/*	false-positive: we report a case CodeNarc allows
@@ -283,7 +273,6 @@ SpaceBeforeCommentDelimiter/004.groovy	ours-parser: our parser rejects this synt
 SpaceBeforeOpeningBrace/014.groovy	ours-parser: our parser rejects this syntax
 SpaceBeforeOpeningBrace/017.groovy	false-positive: we report a case CodeNarc allows
 SpaceBeforeOpeningBrace/018.groovy	false-positive: we report a case CodeNarc allows
-StatelessSingleton/*	missed: we do not report this case yet
 StaticCalendarField/*	missed: we do not report this case yet
 StaticDateFormatField/*	missed: we do not report this case yet
 StaticSimpleDateFormatField/*	missed: we do not report this case yet
@@ -301,7 +290,6 @@ TrailingComma/010.groovy	false-positive: we report a case CodeNarc allows
 TrailingComma/015.groovy	false-positive: we report a case CodeNarc allows
 TrailingComma/019.groovy	missed: we do not report this case yet
 TrailingWhitespace/*	other-line: the rule fires but on a different line
-UnnecessaryBigDecimalInstantiation/*	false-positive: we report a case CodeNarc allows
 UnnecessaryBigIntegerInstantiation/*	false-positive: we report a case CodeNarc allows
 UnnecessaryBooleanExpression/*	other-line: the rule fires but on a different line
 UnnecessaryBooleanInstantiation/*	missed: we do not report this case yet
@@ -326,10 +314,6 @@ UnnecessaryFinalOnPrivateMethod/*	missed: we do not report this case yet
 UnnecessaryFloatInstantiation/*	false-positive: we report a case CodeNarc allows
 UnnecessaryGString/005.groovy	false-positive: we report a case CodeNarc allows
 UnnecessaryGString/007.groovy	missed: we do not report this case yet
-UnnecessaryGetter/009.groovy	false-positive: we report a case CodeNarc allows
-UnnecessaryGetter/011.groovy	missed: we do not report this case yet
-UnnecessaryGetter/012.groovy	missed: we do not report this case yet
-UnnecessaryGetter/016.groovy	false-positive: we report a case CodeNarc allows
 UnnecessaryIfStatement/*	missed: we do not report this case yet
 UnnecessaryInstanceOfCheck/*	ours-parser: our parser rejects this syntax
 UnnecessaryInstantiationToGetClass/*	false-positive: we report a case CodeNarc allows
@@ -355,10 +339,6 @@ UnnecessarySafeNavigationOperator/001.groovy	other-line: the rule fires but on a
 UnnecessarySafeNavigationOperator/002.groovy	other-line: the rule fires but on a different line
 UnnecessarySafeNavigationOperator/003.groovy	ours-parser: our parser rejects this syntax
 UnnecessarySemicolon/*	ours-parser: our parser rejects this syntax
-UnnecessarySetter/001.groovy	other-line: the rule fires but on a different line
-UnnecessarySetter/003.groovy	other-line: the rule fires but on a different line
-UnnecessarySetter/006.groovy	false-positive: we report a case CodeNarc allows
-UnnecessarySetter/007.groovy	false-positive: we report a case CodeNarc allows
 UnnecessaryToString/000.groovy	false-positive: we report a case CodeNarc allows
 UnnecessaryToString/001.groovy	other-line: the rule fires but on a different line
 UnnecessaryToString/002.groovy	other-line: the rule fires but on a different line
@@ -387,5 +367,4 @@ UseAssertTrueInsteadOfAssertEquals/*	missed: we do not report this case yet
 UseCollectNested/*	missed: we do not report this case yet
 VariableName/*	ours-parser: our parser rejects this syntax
 VariableTypeRequired/*	other-line: the rule fires but on a different line
-VolatileArrayField/*	missed: we do not report this case yet
 VolatileLongOrDoubleField/*	ours-parser: our parser rejects this syntax

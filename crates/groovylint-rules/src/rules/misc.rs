@@ -181,54 +181,64 @@ impl crate::traverse::AstVisitor for WhileFinder {
 }
 
 /// Flags synchronized statements nested inside other synchronized statements.
-pub struct NestedSynchronizationRule;
+#[derive(Default)]
+pub struct NestedSynchronizationRule {
+    depth: usize,
+    saved_depths: Vec<usize>,
+}
 
 impl Rule for NestedSynchronizationRule {}
 
 impl AstRule for NestedSynchronizationRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Synchronized)
+        NodeMask::of(NodeKind::Synchronized).union(NodeMask::of(NodeKind::Expr))
     }
 
     fn enter(
         &mut self,
         node: NodeRef<'_>,
-        context: &FileContext<'_>,
+        _context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
-        let NodeRef::Stmt(Stmt::Synchronized(inner)) = node else {
+        if let NodeRef::Expr(expr) = node
+            && matches!(
+                expr.kind,
+                ExprKind::Closure { .. } | ExprKind::New { body: Some(_), .. }
+            )
+        {
+            self.saved_depths.push(self.depth);
+            self.depth = 0;
+            return;
+        }
+        let NodeRef::Stmt(Stmt::Synchronized(sync)) = node else {
             return;
         };
-        let mut finder = SyncFinder {
-            target: inner.span.start,
-            outer: None,
-        };
-        crate::traverse::walk_script(context.script, &mut finder);
-        if finder.outer.is_some() {
+        if self.depth > 0 {
             sink.report(
-                inner.span,
+                sync.span,
                 "Nested synchronized statements should be avoided",
             );
         }
+        self.depth += 1;
     }
-}
 
-struct SyncFinder {
-    target: usize,
-    outer: Option<groovylint_core::Span>,
-}
-
-impl crate::traverse::AstVisitor for SyncFinder {
-    fn enter(&mut self, node: NodeRef<'_>) {
-        if let NodeRef::Stmt(Stmt::Synchronized(sync)) = node {
-            let range = sync.span.range();
-            if range.contains(&self.target) && sync.span.start != self.target {
-                self.outer = Some(sync.span);
-            }
+    fn exit(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        _sink: &mut DiagnosticSink<'_>,
+    ) {
+        if let NodeRef::Expr(expr) = node
+            && matches!(
+                expr.kind,
+                ExprKind::Closure { .. } | ExprKind::New { body: Some(_), .. }
+            )
+        {
+            self.depth = self.saved_depths.pop().unwrap_or(0);
+        } else if matches!(node, NodeRef::Stmt(Stmt::Synchronized(_))) {
+            self.depth = self.depth.saturating_sub(1);
         }
     }
-
-    fn exit(&mut self, _node: NodeRef<'_>) {}
 }
 
 /// Flags `synchronized` methods.
@@ -850,7 +860,13 @@ impl AstRule for VolatileArrayFieldRule {
         let is_array = field
             .type_name
             .as_deref()
-            .is_some_and(|name| name.ends_with("[]"));
+            .is_some_and(|name| name.ends_with("[]"))
+            || field.init.as_ref().is_some_and(|init| {
+                matches!(
+                    &unparen(init).kind,
+                    ExprKind::Cast { type_name, .. } if type_name.ends_with("[]")
+                )
+            });
         if is_array {
             sink.report(
                 field.span,
@@ -1600,7 +1616,7 @@ pub fn concurrency_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "NestedSynchronization concurrency rule.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(NestedSynchronizationRule)),
+            || RuleInstanceImpl::Ast(Box::new(NestedSynchronizationRule::default())),
         ),
         descriptor(
             RuleMeta::new(

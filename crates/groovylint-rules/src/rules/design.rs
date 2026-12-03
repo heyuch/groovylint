@@ -1143,15 +1143,55 @@ impl AstRule for StatelessSingletonRule {
         let NodeRef::Class(class) = node else {
             return;
         };
-        let has_instance_method = methods_of(class).iter().any(|method| {
-            method.is_static && matches!(method.name.as_str(), "getInstance" | "instance")
-        });
-        if !has_instance_method {
+        if class.extends.is_some() {
             return;
         }
-        let has_state = class.members.iter().any(|member| match member {
-            Item::Field(field) => !(field.is_final && field.is_static),
-            _ => false,
+        let fields: Vec<&groovylint_syntax::ast::FieldDecl> = class
+            .members
+            .iter()
+            .filter_map(|member| match member {
+                Item::Field(field) => Some(field),
+                _ => None,
+            })
+            .collect();
+        let static_own = fields
+            .iter()
+            .filter(|field| {
+                field.is_static
+                    && field
+                        .type_name
+                        .as_deref()
+                        .is_some_and(|name| simple_name(name) == class.name)
+            })
+            .count();
+        let static_instance = fields
+            .iter()
+            .filter(|field| {
+                field.is_static
+                    && matches!(field.name.as_str(), "instance" | "_instance")
+                    && field.type_name.as_deref().is_none_or(|name| {
+                        matches!(simple_name(name), "Object" | "java.lang.Object")
+                    })
+            })
+            .count()
+            + usize::from(class.members.iter().any(|member| {
+                matches!(
+                    member,
+                    Item::Statement(Stmt::Expr(expr))
+                        if matches!(&expr.kind, ExprKind::Variable(name)
+                            if matches!(name.as_str(), "instance" | "_instance"))
+                )
+            }));
+        let singleton = has_annotation(&class.annotations, "Singleton")
+            || static_own == 1
+            || static_instance == 1;
+        if !singleton {
+            return;
+        }
+        let has_state = fields.iter().any(|field| {
+            let type_name = field.type_name.as_deref().map(simple_name);
+            type_name != Some(class.name.as_str())
+                && !matches!(field.name.as_str(), "instance" | "_instance")
         });
         if has_state {
             return;
@@ -1560,13 +1600,19 @@ impl AstRule for MissingNewInThrowStatementRule {
         if matches!(throw_stmt.value.kind, ExprKind::New { .. }) {
             return;
         }
-        let ExprKind::Call { name, .. } = &throw_stmt.value.kind else {
-            return;
+        let name = match &throw_stmt.value.kind {
+            ExprKind::Call { name, .. } | ExprKind::Variable(name) => name.as_str(),
+            _ => return,
         };
-        if name.ends_with("Exception") || name.ends_with("Error") {
+        if name.chars().next().is_some_and(char::is_uppercase)
+            && (name.ends_with("Exception")
+                || name.ends_with("Error")
+                || name.ends_with("Failure")
+                || name.ends_with("Fault"))
+        {
             sink.report(
                 throw_stmt.span,
-                format!("Did you forget the new keyword before {name}()?"),
+                format!("Did you forget the new keyword before {name}?"),
             );
         }
     }

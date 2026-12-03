@@ -545,14 +545,17 @@ impl Rule for ObjectOverrideMisspelledMethodNameRule {}
 impl FileRule for ObjectOverrideMisspelledMethodNameRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
         for item in &context.script.items {
-            let Item::Class(class) = item else {
-                continue;
-            };
-            for member in &class.members {
-                let Item::Method(method) = member else {
-                    continue;
-                };
-                check_object_override(method, sink);
+            match item {
+                Item::Method(method) => check_object_override(method, sink),
+                Item::Class(class) => {
+                    for member in &class.members {
+                        let Item::Method(method) = member else {
+                            continue;
+                        };
+                        check_object_override(method, sink);
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -560,8 +563,13 @@ impl FileRule for ObjectOverrideMisspelledMethodNameRule {
 
 fn check_object_override(method: &MethodDecl, sink: &mut DiagnosticSink<'_>) {
     let name = method.name.as_str();
-    let arity = method.params.len();
-    if name == "equal" && arity == 1 {
+    let object_parameter = method.params.len() == 1
+        && method.params[0]
+            .type_name
+            .as_deref()
+            .is_some_and(|type_name| simple_name(type_name) == "Object");
+    let no_parameters = method.params.is_empty();
+    if name == "equal" && object_parameter {
         sink.report(
             method.span,
             "Trying to override the equals method using the name [equal]",
@@ -569,10 +577,10 @@ fn check_object_override(method: &MethodDecl, sink: &mut DiagnosticSink<'_>) {
         return;
     }
     let lower = name.to_ascii_lowercase();
-    let expected = match (lower.as_str(), arity) {
-        ("equals", 1) => "equals",
-        ("hashcode", 0) => "hashCode",
-        ("tostring", 0) => "toString",
+    let expected = match (lower.as_str(), no_parameters, object_parameter) {
+        ("equals", _, true) => "equals",
+        ("hashcode", true, _) => "hashCode",
+        ("tostring", true, _) => "toString",
         _ => return,
     };
     if name == expected {

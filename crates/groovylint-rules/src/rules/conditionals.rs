@@ -8,6 +8,16 @@ use crate::rules::util::{
     ClassStack, expr_text, is_comparison, is_constant, unparen, variable_name,
 };
 
+fn is_constant_condition(expr: &Expr) -> bool {
+    match &unparen(expr).kind {
+        ExprKind::List(_) | ExprKind::Map(_) => true,
+        ExprKind::Literal(groovylint_syntax::ast::Literal::String(text)) if text.contains('$') => {
+            false
+        }
+        _ => is_constant(expr),
+    }
+}
+
 fn condition_expressions(node: NodeRef<'_>) -> Vec<&Expr> {
     match node {
         NodeRef::Stmt(Stmt::If(if_stmt)) => vec![&if_stmt.condition],
@@ -131,7 +141,7 @@ impl AstRule for ConstantIfExpressionRule {
         sink: &mut DiagnosticSink<'_>,
     ) {
         if let NodeRef::Stmt(Stmt::If(if_stmt)) = node
-            && is_constant(&if_stmt.condition)
+            && is_constant_condition(&if_stmt.condition)
         {
             sink.report(
                 if_stmt.span,
@@ -166,7 +176,7 @@ impl AstRule for ConstantTernaryExpressionRule {
                 condition,
                 ..
             } = &expr.kind
-            && is_constant(condition)
+            && is_constant_condition(condition)
         {
             sink.report(
                 expr.span,

@@ -8,7 +8,7 @@ use groovylint_syntax::ast::{
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
 use crate::rule::{
     AstRule, Category, DiagnosticSink, FileContext, FileRule, NodeKind, NodeMask, NodeRef, Rule,
-    RuleMeta,
+    RuleMeta, RuleProperties,
 };
 use crate::rules::util::{ClassStack, expr_text, is_constant, unparen, variable_name};
 
@@ -120,7 +120,7 @@ pub struct UnnecessaryObjectReferencesRule {
 }
 
 impl Rule for UnnecessaryObjectReferencesRule {
-    fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
+    fn configure(&mut self, properties: &RuleProperties) -> Result<(), String> {
         self.max_references_allowed = match properties.get("maxReferencesAllowed") {
             None => None,
             Some(value) => Some(
@@ -257,11 +257,24 @@ fn check_instantiation(
     if simple != type_name {
         return;
     }
-    let Some(argument) = args.first() else {
-        return;
-    };
-    if !is_constant(argument) {
-        return;
+    if type_name == "BigDecimal" {
+        if args.len() != 1 {
+            return;
+        }
+        let decimal = match &unparen(&args[0]).kind {
+            ExprKind::Literal(Literal::String(text) | Literal::Number(text)) => text.contains('.'),
+            _ => false,
+        };
+        if !decimal {
+            return;
+        }
+    } else {
+        let Some(argument) = args.first() else {
+            return;
+        };
+        if !is_constant(argument) {
+            return;
+        }
     }
     sink.report(expr.span, message.to_string());
 }
@@ -893,7 +906,9 @@ impl AstRule for AddEmptyStringRule {
         else {
             return;
         };
-        if string_literal(left).is_none_or(|text| !text.is_empty()) {
+        if string_literal(left)
+            .is_none_or(|text| !text.trim_matches('"').trim_matches('\'').is_empty())
+        {
             return;
         }
         sink.report(
@@ -1905,13 +1920,52 @@ impl AstRule for UnnecessaryGStringRule {
 }
 
 /// Flags getter calls that could use property access.
-pub struct UnnecessaryGetterRule;
+#[derive(Default)]
+pub struct UnnecessaryGetterRule {
+    check_is_methods: bool,
+    ignored_names: Vec<String>,
+    classes: Vec<std::collections::BTreeSet<String>>,
+    spock_depth: usize,
+    spock_spans: std::collections::BTreeSet<(usize, usize)>,
+}
 
-impl Rule for UnnecessaryGetterRule {}
+impl Rule for UnnecessaryGetterRule {
+    fn configure(&mut self, properties: &RuleProperties) -> Result<(), String> {
+        self.check_is_methods = properties
+            .get("checkIsMethods")
+            .is_none_or(|value| value != "false");
+        self.ignored_names = properties
+            .get("ignoreMethodNames")
+            .map_or_else(Vec::new, |value| {
+                value
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|part| !part.is_empty())
+                    .map(ToString::to_string)
+                    .collect()
+            });
+        Ok(())
+    }
+}
 
 impl AstRule for UnnecessaryGetterRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Expr)
+        NodeMask::of(NodeKind::Class).union(NodeMask::of(NodeKind::Expr))
+    }
+
+    fn exit(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        _sink: &mut DiagnosticSink<'_>,
+    ) {
+        if matches!(node, NodeRef::Class(_)) {
+            self.classes.pop();
+        } else if let NodeRef::Expr(expr) = node
+            && self.spock_spans.remove(&(expr.span.start, expr.span.end))
+        {
+            self.spock_depth = self.spock_depth.saturating_sub(1);
+        }
     }
 
     fn enter(
@@ -1920,25 +1974,51 @@ impl AstRule for UnnecessaryGetterRule {
         _context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
+        if let NodeRef::Class(class) = node {
+            let fields = class
+                .members
+                .iter()
+                .filter_map(|member| match member {
+                    Item::Field(field) => Some(field.name.clone()),
+                    _ => None,
+                })
+                .collect();
+            self.classes.push(fields);
+            return;
+        }
+        if self.spock_depth > 0 {
+            return;
+        }
         let NodeRef::Expr(expr) = node else {
             return;
         };
-        let ExprKind::Call {
-            receiver: Some(_),
-            name,
-            args,
-            ..
-        } = &expr.kind
-        else {
+        let ExprKind::Call { name, args, .. } = &expr.kind else {
             return;
         };
+        if matches!(name.as_str(), "Mock" | "Spy" | "Stub")
+            && matches!(args.len(), 2 | 3)
+            && matches!(args.last().map(unparen), Some(expr) if matches!(expr.kind, ExprKind::Closure { .. }))
+        {
+            self.spock_depth += 1;
+            self.spock_spans.insert((expr.span.start, expr.span.end));
+            return;
+        }
         if !args.is_empty() || name == "getClass" {
+            return;
+        }
+        if self
+            .ignored_names
+            .iter()
+            .any(|pattern| wildcard_matches(pattern, name))
+        {
             return;
         }
         let is_getter =
             name.starts_with("get") && name.len() > 3 && name.as_bytes()[3].is_ascii_uppercase();
-        let is_is_getter =
-            name.starts_with("is") && name.len() > 2 && name.as_bytes()[2].is_ascii_uppercase();
+        let is_is_getter = self.check_is_methods
+            && name.starts_with("is")
+            && name.len() > 2
+            && name.as_bytes()[2].is_ascii_uppercase();
         if is_getter || is_is_getter {
             let property = if is_getter {
                 format!(
@@ -1953,12 +2033,33 @@ impl AstRule for UnnecessaryGetterRule {
                     &name[3..]
                 )
             };
+            if self
+                .classes
+                .last()
+                .is_some_and(|fields| fields.contains(&property))
+            {
+                return;
+            }
             sink.report(
                 expr.span,
                 format!("{name}() can probably be rewritten as {property}"),
             );
         }
     }
+}
+
+fn wildcard_matches(pattern: &str, name: &str) -> bool {
+    fn matches(pattern: &[u8], name: &[u8]) -> bool {
+        match pattern.split_first() {
+            None => name.is_empty(),
+            Some((b'*', rest)) => {
+                matches(rest, name) || (!name.is_empty() && matches(pattern, &name[1..]))
+            }
+            Some((b'?', rest)) => !name.is_empty() && matches(rest, &name[1..]),
+            Some((character, rest)) => name.first() == Some(character) && matches(rest, &name[1..]),
+        }
+    }
+    matches(pattern.as_bytes(), name.as_bytes())
 }
 
 /// Flags an explicit return as the last statement of a method or closure.
@@ -2009,6 +2110,7 @@ impl FileRule for UnnecessarySetterRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
         let mut visitor = SetterVisitor {
             classes: Vec::new(),
+            closure_depth: 0,
             sink,
         };
         crate::traverse::walk_script(context.script, &mut visitor);
@@ -2018,6 +2120,7 @@ impl FileRule for UnnecessarySetterRule {
 /// Walks the file looking for `x.setFoo(v)` calls that stand alone as statements.
 struct SetterVisitor<'a, 'b> {
     classes: Vec<ClassMembers>,
+    closure_depth: usize,
     sink: &'a mut DiagnosticSink<'b>,
 }
 
@@ -2045,8 +2148,11 @@ impl crate::traverse::AstVisitor for SetterVisitor<'_, '_> {
                 }
                 self.classes.push(members);
             }
-            NodeRef::Stmt(Stmt::Expr(expr)) => {
+            NodeRef::Stmt(Stmt::Expr(expr)) if self.closure_depth == 0 => {
                 self.check_call(expr);
+            }
+            NodeRef::Expr(expr) if matches!(expr.kind, ExprKind::Closure { .. }) => {
+                self.closure_depth += 1;
             }
             _ => {}
         }
@@ -2055,6 +2161,10 @@ impl crate::traverse::AstVisitor for SetterVisitor<'_, '_> {
     fn exit(&mut self, node: NodeRef<'_>) {
         if matches!(node, NodeRef::Class(_)) {
             self.classes.pop();
+        } else if let NodeRef::Expr(expr) = node
+            && matches!(expr.kind, ExprKind::Closure { .. })
+        {
+            self.closure_depth = self.closure_depth.saturating_sub(1);
         }
     }
 }
@@ -2064,7 +2174,7 @@ impl SetterVisitor<'_, '_> {
         // Only a call that stands alone is rewritten that easily; a call whose value
         // is used (`def c = x.setCount(2)`) is not a statement.
         let ExprKind::Call {
-            receiver: Some(receiver),
+            receiver,
             name,
             args,
             ..
@@ -2075,7 +2185,10 @@ impl SetterVisitor<'_, '_> {
         if args.len() != 1 {
             return;
         }
-        if variable_name(receiver) == Some("super") {
+        if receiver.as_ref().is_some_and(|receiver| {
+            matches!(unparen(receiver).kind, ExprKind::Super)
+                || variable_name(receiver) == Some("super")
+        }) {
             return;
         }
         if !name.starts_with("set") || name.len() <= 3 {
@@ -2124,7 +2237,7 @@ impl Default for UnnecessaryToStringRule {
 }
 
 impl Rule for UnnecessaryToStringRule {
-    fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
+    fn configure(&mut self, properties: &RuleProperties) -> Result<(), String> {
         if let Some(value) = properties.get("checkAssignments") {
             self.check_assignments = value != "false";
         }
@@ -2657,7 +2770,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "Getter calls can use property access.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(UnnecessaryGetterRule)),
+            || RuleInstanceImpl::Ast(Box::new(UnnecessaryGetterRule::default())),
         ),
         descriptor(
             RuleMeta::new(
