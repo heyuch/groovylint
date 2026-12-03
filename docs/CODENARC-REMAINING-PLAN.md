@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2511 matching CodeNarc
- 305 known differences
+2513 matching CodeNarc
+ 303 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -240,6 +240,12 @@ Phase 2, semantic/type:
   operators, plus the parameter-default assignment property. Four cases pass;
   two fixtures are internally inconsistent about that property and two are
   parser-blocked.
+- `SpaceBeforeOpeningBrace` now handles collection-held closures and the
+  `checkClosureMapEntryValue` property; two non-parser cases pass.
+- `TrailingComma` was attempted: comma detection was adjusted experimentally,
+  but the false positives did not move and the change was reverted. It remains
+  a documented failure: the rule needs container/parent context that the AST
+  does not currently expose.
 - Fixed `UnnecessaryNullCheckBeforeInstanceOf` in both operand orders and
   `UnnecessaryParenthesesForMethodCallWithClosure` for receiver-qualified
   calls.
@@ -247,7 +253,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2511 matching
- 305 known differences
+2513 matching
+ 303 known differences
   55 parser-blocked
 ```

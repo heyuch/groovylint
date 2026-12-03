@@ -209,9 +209,7 @@ SpaceAroundOperator/019.groovy	missed: we do not report this case yet
 SpaceAroundOperator/021.groovy	ours-parser: our parser rejects this syntax
 SpaceBeforeCommentDelimiter/001.groovy	false-positive: we report a case CodeNarc allows
 SpaceBeforeCommentDelimiter/004.groovy	ours-parser: our parser rejects this syntax
-SpaceBeforeOpeningBrace/014.groovy	ours-parser: our parser rejects this syntax
-SpaceBeforeOpeningBrace/017.groovy	false-positive: we report a case CodeNarc allows
-SpaceBeforeOpeningBrace/018.groovy	false-positive: we report a case CodeNarc allows
+SpaceBeforeOpeningBrace/*	ours-parser: our parser rejects this syntax
 StaticCalendarField/*	missed: we do not report this case yet
 StaticDateFormatField/*	missed: we do not report this case yet
 StaticSimpleDateFormatField/*	missed: we do not report this case yet

@@ -1395,7 +1395,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "Opening braces should be preceded by a space.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(SpaceBeforeOpeningBraceRule)),
+            || RuleInstanceImpl::Ast(Box::new(SpaceBeforeOpeningBraceRule::default())),
         ),
         descriptor(
             RuleMeta::new(
@@ -2047,9 +2047,19 @@ impl AstRule for SpaceBeforeClosingBraceRule {
 }
 
 /// Flags a block brace that is not preceded by whitespace.
-pub struct SpaceBeforeOpeningBraceRule;
+#[derive(Default)]
+pub struct SpaceBeforeOpeningBraceRule {
+    check_closure_map_entry_value: Option<bool>,
+}
 
-impl Rule for SpaceBeforeOpeningBraceRule {}
+impl Rule for SpaceBeforeOpeningBraceRule {
+    fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
+        self.check_closure_map_entry_value = properties
+            .get("checkClosureMapEntryValue")
+            .map(|value| value != "false");
+        Ok(())
+    }
+}
 
 impl AstRule for SpaceBeforeOpeningBraceRule {
     fn interests(&self) -> NodeMask {
@@ -2080,7 +2090,10 @@ impl AstRule for SpaceBeforeOpeningBraceRule {
         else {
             return;
         };
-        if before.is_whitespace() || before == '(' || before == '{' || before == '$' {
+        if before.is_whitespace()
+            || matches!(before, '(' | '{' | '$' | '[' | ',')
+            || (before == ':' && self.check_closure_map_entry_value == Some(false))
+        {
             return;
         }
         report_line(
