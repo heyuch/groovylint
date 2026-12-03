@@ -62,9 +62,17 @@ impl AstRule for AbstractClassWithPublicConstructorRule {
 }
 
 /// Flags abstract classes without abstract methods.
-pub struct AbstractClassWithoutAbstractMethodRule;
+#[derive(Default)]
+pub struct AbstractClassWithoutAbstractMethodRule {
+    enhanced_mode: Option<bool>,
+}
 
-impl Rule for AbstractClassWithoutAbstractMethodRule {}
+impl Rule for AbstractClassWithoutAbstractMethodRule {
+    fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
+        self.enhanced_mode = properties.get("enhancedMode").map(|value| value != "false");
+        Ok(())
+    }
+}
 
 impl AstRule for AbstractClassWithoutAbstractMethodRule {
     fn interests(&self) -> NodeMask {
@@ -81,6 +89,9 @@ impl AstRule for AbstractClassWithoutAbstractMethodRule {
             return;
         };
         if !class.is_abstract || class.kind != ClassKind::Class {
+            return;
+        }
+        if self.enhanced_mode.unwrap_or(true) && class.extends.is_some() {
             return;
         }
         if methods_of(class).iter().any(|method| method.is_abstract) {
@@ -353,7 +364,22 @@ impl AstRule for EmptyMethodInAbstractClassRule {
             let Some(body) = &method.body else {
                 continue;
             };
-            if !body.statements.is_empty() || method.is_abstract {
+            if method.is_private || method.is_abstract {
+                continue;
+            }
+            let null_only = body.statements.is_empty()
+                || (body.statements.len() == 1
+                    && matches!(
+                        &body.statements[0],
+                        Stmt::Return(ret) if ret.value.as_ref().is_none_or(|value| {
+                            matches!(unparen(value).kind, ExprKind::Literal(Literal::Null))
+                        })
+                    )
+                    || matches!(
+                        &body.statements[0],
+                        Stmt::Expr(expr) if matches!(unparen(expr).kind, ExprKind::Literal(Literal::Null))
+                    ));
+            if !null_only {
                 continue;
             }
             sink.report(
@@ -2263,7 +2289,7 @@ pub fn design_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "AbstractClassWithoutAbstractMethod design rule.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(AbstractClassWithoutAbstractMethodRule)),
+            || RuleInstanceImpl::Ast(Box::new(AbstractClassWithoutAbstractMethodRule::default())),
         ),
         descriptor(
             RuleMeta::new(

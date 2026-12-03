@@ -554,7 +554,12 @@ impl AstRule for UnnecessaryPublicModifierRule {
     ) {
         let (has_public, span) = match node {
             NodeRef::Class(class) => (class.is_public, class.span),
-            NodeRef::Method(method) => (method.is_public, method.span),
+            NodeRef::Method(method) => {
+                if !method.return_type_arguments.is_empty() {
+                    return;
+                }
+                (method.is_public, method.span)
+            }
             _ => return,
         };
         if !has_public {
@@ -566,7 +571,10 @@ impl AstRule for UnnecessaryPublicModifierRule {
         let Some(text) = context.source.line_text(line) else {
             return;
         };
-        if !text.trim_start().starts_with("public") {
+        let Some((_, after_public)) = text.split_once("public") else {
+            return;
+        };
+        if after_public.trim_start().starts_with('<') {
             return;
         }
         sink.report(span, "The 'public' modifier is not required here");

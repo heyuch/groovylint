@@ -10,7 +10,6 @@
 # benchmarks/refresh_known_differences.py.
 #
 AbstractClassName/*	false-positive: we report a case CodeNarc allows
-AbstractClassWithoutAbstractMethod/*	false-positive: we report a case CodeNarc allows
 AssignCollectionSort/*	missed: we do not report this case yet
 AssignCollectionUnique/*	missed: we do not report this case yet
 AssignmentToStaticFieldFromInstanceMethod/*	other-line: the rule fires but on a different line
@@ -58,9 +57,6 @@ DuplicateMapLiteral/013.groovy	missed: we do not report this case yet
 DuplicateNumberLiteral/002.groovy	other-line: the rule fires but on a different line
 DuplicateNumberLiteral/015.groovy	false-positive: we report a case CodeNarc allows
 EmptyForStatement/*	ours-parser: our parser rejects this syntax
-EmptyMethodInAbstractClass/000.groovy	false-positive: we report a case CodeNarc allows
-EmptyMethodInAbstractClass/002.groovy	missed: we do not report this case yet
-EmptyMethodInAbstractClass/003.groovy	missed: we do not report this case yet
 EmptyWhileStatement/*	ours-parser: our parser rejects this syntax
 EnumCustomSerializationIgnored/*	false-positive: we report a case CodeNarc allows
 EqualsOverloaded/*	false-positive: we report a case CodeNarc allows
@@ -290,10 +286,6 @@ UnnecessaryPackageReference/002.groovy	other-line: the rule fires but on a diffe
 UnnecessaryPackageReference/011.groovy	false-positive: we report a case CodeNarc allows
 UnnecessaryPackageReference/016.groovy	missed: we do not report this case yet
 UnnecessaryParenthesesForMethodCallWithClosure/*	missed: we do not report this case yet
-UnnecessaryPublicModifier/006.groovy	missed: we do not report this case yet
-UnnecessaryPublicModifier/011.groovy	false-positive: we report a case CodeNarc allows
-UnnecessaryPublicModifier/012.groovy	false-positive: we report a case CodeNarc allows
-UnnecessaryPublicModifier/018.groovy	missed: we do not report this case yet
 UnnecessaryReturnKeyword/*	false-positive: we report a case CodeNarc allows
 UnnecessarySafeNavigationOperator/001.groovy	other-line: the rule fires but on a different line
 UnnecessarySafeNavigationOperator/002.groovy	other-line: the rule fires but on a different line

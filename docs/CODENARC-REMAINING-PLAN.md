@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2451 matching CodeNarc
- 365 known differences
+2460 matching CodeNarc
+ 356 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -206,11 +206,16 @@ Phase 2, semantic/type:
   `void` return type, and built-in `InputStream` / `Channel` hierarchies.
 - The remaining type rules still need a real import/class/expression type
   index; no project-wide resolver was added.
+- Fixed `AbstractClassWithoutAbstractMethod` for enhanced mode / superclass
+  handling.
+- Fixed `EmptyMethodInAbstractClass` for private methods and null-only bodies.
+- Fixed `UnnecessaryPublicModifier` for annotated declarations and skipped
+  generic methods.
 
 Result after this attempt:
 
 ```text
-2451 matching
- 365 known differences
+2460 matching
+ 356 known differences
   55 parser-blocked
 ```
