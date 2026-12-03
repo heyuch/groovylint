@@ -413,7 +413,9 @@ impl AstRule for ComparisonWithSelfRule {
             return;
         };
         let same = match &expr.kind {
-            ExprKind::Binary { op, left, right } if is_comparison(*op) => {
+            ExprKind::Binary { op, left, right }
+                if is_comparison(*op) || *op == BinaryOp::Spaceship =>
+            {
                 variable_name(left).is_some_and(|name| variable_name(right) == Some(name))
             }
             ExprKind::Call {
@@ -439,6 +441,18 @@ impl AstRule for ComparisonWithSelfRule {
 }
 
 /// Checks for comparisons between two constants.
+fn comparable_constant(expr: &Expr) -> bool {
+    match &unparen(expr).kind {
+        ExprKind::List(items) => items.iter().all(comparable_constant),
+        ExprKind::Map(entries) => entries.iter().all(|(key, value)| {
+            !matches!(key.kind, ExprKind::Paren(_))
+                && (matches!(&key.kind, ExprKind::Variable(_)) || is_constant(key))
+                && comparable_constant(value)
+        }),
+        _ => is_constant(expr),
+    }
+}
+
 pub struct ComparisonOfTwoConstantsRule;
 
 impl Rule for ComparisonOfTwoConstantsRule {}
@@ -458,8 +472,10 @@ impl AstRule for ComparisonOfTwoConstantsRule {
             return;
         };
         let both_constant = match &expr.kind {
-            ExprKind::Binary { op, left, right } if is_comparison(*op) => {
-                is_constant(left) && is_constant(right)
+            ExprKind::Binary { op, left, right }
+                if is_comparison(*op) || *op == BinaryOp::Spaceship =>
+            {
+                comparable_constant(left) && comparable_constant(right)
             }
             ExprKind::Call {
                 receiver: Some(receiver),
@@ -467,7 +483,7 @@ impl AstRule for ComparisonOfTwoConstantsRule {
                 args,
                 ..
             } if matches!(name.as_str(), "equals" | "compareTo") && args.len() == 1 => {
-                is_constant(receiver) && is_constant(&args[0])
+                comparable_constant(receiver) && comparable_constant(&args[0])
             }
             _ => false,
         };

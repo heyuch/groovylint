@@ -36,11 +36,7 @@ ClosureAsLastMethodParameter/017.groovy	false-positive: we report a case CodeNar
 ClosureAsLastMethodParameter/018.groovy	false-positive: we report a case CodeNarc allows
 CollectAllIsDeprecated/*	other-line: the rule fires but on a different line
 CompareToWithoutComparable/*	false-positive: we report a case CodeNarc allows
-ComparisonOfTwoConstants/001.groovy	ours-parser: our parser rejects this syntax
-ComparisonOfTwoConstants/003.groovy	other-line: the rule fires but on a different line
-ComparisonOfTwoConstants/004.groovy	other-line: the rule fires but on a different line
-ComparisonOfTwoConstants/005.groovy	missed: we do not report this case yet
-ComparisonWithSelf/*	other-line: the rule fires but on a different line
+ComparisonOfTwoConstants/*	ours-parser: our parser rejects this syntax
 ConfusingMultipleReturns/*	other-line: the rule fires but on a different line
 ConsecutiveLiteralAppends/*	false-positive: we report a case CodeNarc allows
 CrapMetric/*	missed: we do not report this case yet
