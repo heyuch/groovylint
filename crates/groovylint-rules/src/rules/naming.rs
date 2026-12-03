@@ -790,7 +790,9 @@ impl FileRule for PackageNameMatchesFilePathRule {
             return;
         };
         let path = context.source.path().to_string_lossy().to_string();
-        let Some(index) = path.find(&self.group_id) else {
+        let normalized = path.replace(['/', '\\'], ".");
+        let normalized = normalized.strip_suffix(".groovy").unwrap_or(&normalized);
+        let Some(index) = normalized.find(&self.group_id) else {
             sink.report(
                 package.span,
                 format!(
@@ -800,9 +802,9 @@ impl FileRule for PackageNameMatchesFilePathRule {
             );
             return;
         };
-        let tail = &path[index + self.group_id.len()..];
-        let folder = tail.rsplit_once('/').map_or("", |(folder, _)| folder);
-        let folders = folder.trim_matches('/').replace('/', ".");
+        let tail = &normalized[index + self.group_id.len()..];
+        let folder = tail.rsplit_once('.').map_or("", |(folder, _)| folder);
+        let folders = folder.trim_matches('.');
         let package_tail = package
             .name
             .split_once(&self.group_id)

@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2614 matching CodeNarc
- 202 known differences
+2617 matching CodeNarc
+ 199 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -339,6 +339,8 @@ Phase 2, semantic/type:
 - `UnnecessaryCatchBlock` only reports when **all** catches merely rethrow.
   `ImportFromSamePackage` now reports non-static wildcard imports from the same
   package. Both cases pass.
+- `PackageNameMatchesFilePath` now normalizes path separators to dots and strips
+  the source extension before comparing. All 3 cases pass.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -350,7 +352,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2614 matching
- 202 known differences
+2617 matching
+ 199 known differences
   55 parser-blocked
 ```
