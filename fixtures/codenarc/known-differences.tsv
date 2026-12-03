@@ -290,11 +290,6 @@ UnusedImport/002.groovy	other-line: the rule fires but on a different line
 UnusedImport/010.groovy	false-positive: we report a case CodeNarc allows
 UnusedImport/011.groovy	false-positive: we report a case CodeNarc allows
 UnusedImport/012.groovy	false-positive: we report a case CodeNarc allows
-UnusedMethodParameter/002.groovy	false-positive: we report a case CodeNarc allows
-UnusedMethodParameter/003.groovy	false-positive: we report a case CodeNarc allows
-UnusedMethodParameter/004.groovy	false-positive: we report a case CodeNarc allows
-UnusedMethodParameter/005.groovy	false-positive: we report a case CodeNarc allows
-UnusedMethodParameter/015.groovy	missed: we do not report this case yet
 UnusedPrivateMethod/*	missed: we do not report this case yet
 UnusedPrivateMethodParameter/*	false-positive: we report a case CodeNarc allows
 UnusedVariable/*	missed: we do not report this case yet

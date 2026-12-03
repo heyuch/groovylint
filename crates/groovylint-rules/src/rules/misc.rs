@@ -1104,13 +1104,54 @@ impl AstRule for SerializableClassMustDefineSerialVersionUIDRule {
 }
 
 /// Flags unused parameters of non-private methods.
-pub struct UnusedMethodParameterRule;
+pub struct UnusedMethodParameterRule {
+    ignore_regex: Option<regex::Regex>,
+    ignore_class_regex: Option<regex::Regex>,
+    classes: Vec<String>,
+}
 
-impl Rule for UnusedMethodParameterRule {}
+impl Default for UnusedMethodParameterRule {
+    fn default() -> Self {
+        Self {
+            ignore_regex: regex::Regex::new("ignore|ignored").ok(),
+            ignore_class_regex: regex::Regex::new(".*Category").ok(),
+            classes: Vec::new(),
+        }
+    }
+}
+
+impl Rule for UnusedMethodParameterRule {
+    fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
+        if let Some(value) = properties.get("ignoreRegex") {
+            self.ignore_regex = Some(
+                regex::Regex::new(value)
+                    .map_err(|error| format!("invalid ignoreRegex: {error}"))?,
+            );
+        }
+        if let Some(value) = properties.get("ignoreClassRegex") {
+            self.ignore_class_regex = Some(
+                regex::Regex::new(value)
+                    .map_err(|error| format!("invalid ignoreClassRegex: {error}"))?,
+            );
+        }
+        Ok(())
+    }
+}
 
 impl AstRule for UnusedMethodParameterRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Method)
+        NodeMask::of(NodeKind::Class).union(NodeMask::of(NodeKind::Method))
+    }
+
+    fn exit(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        _sink: &mut DiagnosticSink<'_>,
+    ) {
+        if matches!(node, NodeRef::Class(_)) {
+            self.classes.pop();
+        }
     }
 
     fn enter(
@@ -1119,10 +1160,21 @@ impl AstRule for UnusedMethodParameterRule {
         context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
+        if let NodeRef::Class(class) = node {
+            self.classes.push(class.name.clone());
+            return;
+        }
         let NodeRef::Method(method) = node else {
             return;
         };
         if method.is_private || method.is_abstract {
+            return;
+        }
+        if self
+            .ignore_class_regex
+            .as_ref()
+            .is_some_and(|regex| self.classes.last().is_some_and(|name| regex.is_match(name)))
+        {
             return;
         }
         if has_annotation(&method.annotations, "Override")
@@ -1130,7 +1182,18 @@ impl AstRule for UnusedMethodParameterRule {
         {
             return;
         }
-        if method.name == "main" {
+        if method.name == "main"
+            && method.is_static
+            && method.params.len() == 1
+            && method
+                .return_type
+                .as_deref()
+                .is_none_or(|name| simple_name(name) == "void")
+            && method.params[0]
+                .type_name
+                .as_deref()
+                .is_none_or(|name| simple_name(name).ends_with("[]"))
+        {
             return;
         }
         let Some(body) = &method.body else {
@@ -1139,11 +1202,20 @@ impl AstRule for UnusedMethodParameterRule {
         let Some(text) = context.source.text().get(body.span.range()) else {
             return;
         };
+        let source = context.source.text();
         for param in &method.params {
-            if param.name.starts_with("ignore") || param.name == "_" {
+            if param.name.starts_with("ignore")
+                || param.name == "_"
+                || self
+                    .ignore_regex
+                    .as_ref()
+                    .is_some_and(|regex| regex.is_match(&param.name))
+            {
                 continue;
             }
-            if text_contains_identifier(text, &param.name) {
+            if text_contains_identifier(text, &param.name)
+                || anonymous_class_mentions(context.script, source, &param.name)
+            {
                 continue;
             }
             sink.report(
@@ -1155,6 +1227,39 @@ impl AstRule for UnusedMethodParameterRule {
             );
         }
     }
+}
+
+fn anonymous_class_mentions(
+    script: &groovylint_syntax::ast::Script,
+    source: &str,
+    name: &str,
+) -> bool {
+    struct Finder<'a> {
+        source: &'a str,
+        name: &'a str,
+        found: bool,
+    }
+    impl crate::traverse::AstVisitor for Finder<'_> {
+        fn enter(&mut self, node: NodeRef<'_>) {
+            if let NodeRef::Expr(expr) = node
+                && let ExprKind::New { body: Some(_), .. } = &expr.kind
+                && self
+                    .source
+                    .get(expr.span.range())
+                    .is_some_and(|text| text_contains_identifier(text, self.name))
+            {
+                self.found = true;
+            }
+        }
+        fn exit(&mut self, _node: NodeRef<'_>) {}
+    }
+    let mut finder = Finder {
+        source,
+        name,
+        found: false,
+    };
+    crate::traverse::walk_script(script, &mut finder);
+    finder.found
 }
 
 fn text_contains_identifier(text: &str, name: &str) -> bool {
@@ -1863,7 +1968,7 @@ pub fn misc_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "UnusedMethodParameter rule.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(UnusedMethodParameterRule)),
+            || RuleInstanceImpl::Ast(Box::new(UnusedMethodParameterRule::default())),
         ),
         descriptor(
             RuleMeta::new(

@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2472 matching CodeNarc
- 344 known differences
+2477 matching CodeNarc
+ 339 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -25,7 +25,7 @@ attempt is reverted and recorded below instead of being hidden in the ledger.
 |---|---|---|---:|---|
 | 1 | Trivia / token stream | `Space*`, `Indentation`, `TrailingComma`, blank-line rules | 80 | partial |
 | 2 | Semantic index / types | `ImplementationAsType`, `MissingOverrideAnnotation`, `CloseWithoutCloseable`, JDBC/Date/logger rules | 50 | partial |
-| 3 | Scope / binding graph | unused variables, parameters, imports, private members | 18 | pending |
+| 3 | Scope / binding graph | unused variables, parameters, imports, private members | 18 | partial |
 | 4 | Control flow / dataflow | unnecessary if/null checks, duplicate constants, instance checks | 25 | pending |
 | 5 | Parser / AST completeness | destructuring, `var`, modifier order, empty statements, labels, map colons | 55+ | pending |
 | 6 | Rule configuration model | `IllegalClassMember`, `FieldName`, `NoDef`, package/path rules | 20 | pending |
@@ -218,11 +218,15 @@ Phase 2, semantic/type:
   `UnnecessaryInstantiationToGetClass`, `UnnecessaryBooleanInstantiation`,
   the boxed-type instantiation false positives, and
   `UnnecessaryOverridingMethod`.
+- Phase 3 first attempt: `UnusedMethodParameter` now honors CodeNarc's default
+  `ignoreRegex` / `ignoreClassRegex`, handles valid `main` signatures, and
+  considers references inside anonymous classes. All 5 cases pass.
+- `UnusedImport` and `UnusedVariable` still need the reference graph.
 
 Result after this attempt:
 
 ```text
-2472 matching
- 344 known differences
+2477 matching
+ 339 known differences
   55 parser-blocked
 ```
