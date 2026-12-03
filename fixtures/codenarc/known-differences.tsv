@@ -72,7 +72,6 @@ FieldName/014.groovy	missed: we do not report this case yet
 FieldName/015.groovy	false-positive: we report a case CodeNarc allows
 FieldName/016.groovy	false-positive: we report a case CodeNarc allows
 FileCreateTempFile/*	false-positive: we report a case CodeNarc allows
-FileEndsWithoutNewline/*	false-positive: we report a case CodeNarc allows
 FinalClassWithProtectedMember/*	false-positive: we report a case CodeNarc allows
 GStringExpressionWithinString/*	false-positive: we report a case CodeNarc allows
 HardCodedWindowsFileSeparator/*	false-positive: we report a case CodeNarc allows
@@ -138,7 +137,6 @@ MissingOverrideAnnotation/006.groovy	missed: we do not report this case yet
 MissingOverrideAnnotation/008.groovy	missed: we do not report this case yet
 MissingOverrideAnnotation/010.groovy	missed: we do not report this case yet
 MultipleUnaryOperators/*	false-positive: we report a case CodeNarc allows
-NoJavaUtilDate/*	missed: we do not report this case yet
 NoScriptBindings/002.groovy	missed: we do not report this case yet
 NoScriptBindings/003.groovy	ours-parser: our parser rejects this syntax
 NoScriptBindings/005.groovy	missed: we do not report this case yet
@@ -184,7 +182,6 @@ UnnecessaryCatchBlock/*	false-positive: we report a case CodeNarc allows
 UnnecessaryCollectCall/*	false-positive: we report a case CodeNarc allows
 UnnecessaryDefInFieldDeclaration/*	ours-parser: our parser rejects this syntax
 UnnecessaryDefInMethodDeclaration/000.groovy	ours-parser: our parser rejects this syntax
-UnnecessaryDefInMethodDeclaration/006.groovy	missed: we do not report this case yet
 UnnecessaryDefInMethodDeclaration/013.groovy	missed: we do not report this case yet
 UnnecessaryDefInMethodDeclaration/017.groovy	ours-parser: our parser rejects this syntax
 UnnecessaryDefInVariableDeclaration/*	ours-parser: our parser rejects this syntax

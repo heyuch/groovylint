@@ -1137,8 +1137,8 @@ impl FileRule for NoJavaUtilDateRule {
         impl Visitor<'_, '_> {
             fn is_date(&self, name: Option<&str>) -> bool {
                 name.is_some_and(|name| {
-                    let simple = name.rsplit('.').next().unwrap_or(name);
-                    (simple == "Date" && !self.shadowed) || simple == "java.util.Date"
+                    name == "java.util.Date"
+                        || (name.rsplit('.').next().unwrap_or(name) == "Date" && !self.shadowed)
                 })
             }
             fn report_var(

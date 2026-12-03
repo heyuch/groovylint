@@ -494,7 +494,10 @@ impl Rule for FileEndsWithoutNewlineRule {}
 impl FileRule for FileEndsWithoutNewlineRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
         let text = context.source.text();
-        if text.is_empty() || text.ends_with('\n') {
+        if text.is_empty()
+            || text.ends_with('\n')
+            || text.trim_end_matches([' ', '\t']).ends_with('\n')
+        {
             return;
         }
         let last = context.source.line_count().saturating_sub(1).max(1);

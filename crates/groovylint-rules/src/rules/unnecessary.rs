@@ -1650,6 +1650,15 @@ impl AstRule for UnnecessaryDefInMethodDeclarationRule {
             return;
         }
         let Some(keyword) = redundant_with_def(&stripped) else {
+            if method.name.chars().next().is_some_and(char::is_uppercase)
+                && stripped.split_whitespace().next() == Some("def")
+                && stripped
+                    .split_whitespace()
+                    .nth(1)
+                    .is_some_and(|word| word == method.name)
+            {
+                sink.report(method.span, "The def keyword is unneeded on a constructor");
+            }
             return;
         };
         sink.report(

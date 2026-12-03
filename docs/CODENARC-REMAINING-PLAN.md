@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2580 matching CodeNarc
- 236 known differences
+2583 matching CodeNarc
+ 233 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -297,6 +297,11 @@ Phase 2, semantic/type:
   `applyToNonMainClasses`; both cases pass.
 - `MissingBlankLineAfterImports` handles the harvested `$lastImport`
   placeholder, reporting on the first content line after it. All 3 cases pass.
+- `NoJavaUtilDate` now recognizes an explicit `java.util.Date` initializer
+  even when the simple name is shadowed.
+- `FileEndsWithoutNewline` tolerates trailing spaces after the final newline.
+- `UnnecessaryDefInMethodDeclaration` recognizes `def` on a constructor.
+  The remaining constructor-like case is misparsed as a variable/call.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -308,7 +313,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2580 matching
- 236 known differences
+2583 matching
+ 233 known differences
   55 parser-blocked
 ```
