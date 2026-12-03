@@ -852,7 +852,7 @@ fn check_public_method_order(item: &Item, ignored: &[String], sink: &mut Diagnos
             if let Item::Method(method) = member {
                 if ignored
                     .iter()
-                    .any(|pattern| crate::rules::types::wildcard_matches(pattern, &method.name))
+                    .any(|pattern| crate::rules::types::wildcard_matches(&method.name, pattern))
                 {
                     continue;
                 }
