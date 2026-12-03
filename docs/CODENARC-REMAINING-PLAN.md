@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2548 matching CodeNarc
- 268 known differences
+2557 matching CodeNarc
+ 259 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -277,6 +277,11 @@ Phase 2, semantic/type:
   line fragment after the previous `;`, and recognizes common explicit types.
   Three cases pass; two constructor/strictfp cases and five parser cases
   remain.
+- `IllegalClassMember` now models modifier **sets** rather than single words,
+  supports fields, properties, methods, `ignoreMethodNames` wildcards and
+  `ignoreMethodsWithAnnotationNames`. Modifier-only class fields that the
+  parser leaves as expression statements are handled from source. All 9 cases
+  pass.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -288,7 +293,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2548 matching
- 268 known differences
+2557 matching
+ 259 known differences
   55 parser-blocked
 ```

@@ -86,15 +86,6 @@ IfStatementCouldBeTernary/002.groovy	false-positive: we report a case CodeNarc a
 IfStatementCouldBeTernary/003.groovy	false-positive: we report a case CodeNarc allows
 IfStatementCouldBeTernary/005.groovy	false-positive: we report a case CodeNarc allows
 IfStatementCouldBeTernary/007.groovy	other-line: the rule fires but on a different line
-IllegalClassMember/001.groovy	missed: we do not report this case yet
-IllegalClassMember/002.groovy	missed: we do not report this case yet
-IllegalClassMember/003.groovy	missed: we do not report this case yet
-IllegalClassMember/004.groovy	missed: we do not report this case yet
-IllegalClassMember/005.groovy	other-line: the rule fires but on a different line
-IllegalClassMember/007.groovy	false-positive: we report a case CodeNarc allows
-IllegalClassMember/009.groovy	other-line: the rule fires but on a different line
-IllegalClassMember/010.groovy	false-positive: we report a case CodeNarc allows
-IllegalClassMember/012.groovy	other-line: the rule fires but on a different line
 IllegalPackageReference/*	other-line: the rule fires but on a different line
 IllegalRegex/*	missed: we do not report this case yet
 IllegalString/*	missed: we do not report this case yet

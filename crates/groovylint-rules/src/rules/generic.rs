@@ -2,7 +2,7 @@
 //! so it does nothing until the ruleset configures it.
 
 use groovylint_core::Severity;
-use groovylint_syntax::ast::Item;
+use groovylint_syntax::ast::{ExprKind, Item, Stmt};
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
 use crate::rule::{
@@ -18,6 +18,14 @@ fn names_property(properties: &RuleProperties, name: &str) -> Vec<String> {
         .map(str::trim)
         .filter(|part| !part.is_empty())
         .map(ToString::to_string)
+        .collect()
+}
+
+fn modifier_sets(properties: &RuleProperties, name: &str) -> Vec<Vec<String>> {
+    names_property(properties, name)
+        .into_iter()
+        .map(|entry| entry.split_whitespace().map(ToString::to_string).collect())
+        .filter(|set: &Vec<String>| !set.is_empty())
         .collect()
 }
 
@@ -396,18 +404,27 @@ impl FileRule for StatelessClassRule {
 /// Checks member modifiers against configured allowed or illegal sets.
 #[derive(Default)]
 pub struct IllegalClassMemberRule {
-    illegal_field: Vec<String>,
-    allowed_field: Vec<String>,
-    illegal_method: Vec<String>,
-    allowed_method: Vec<String>,
+    illegal_field: Vec<Vec<String>>,
+    allowed_field: Vec<Vec<String>>,
+    illegal_method: Vec<Vec<String>>,
+    allowed_method: Vec<Vec<String>>,
+    illegal_property: Vec<Vec<String>>,
+    allowed_property: Vec<Vec<String>>,
+    ignore_method_names: Vec<String>,
+    ignore_method_annotations: Vec<String>,
 }
 
 impl Rule for IllegalClassMemberRule {
     fn configure(&mut self, properties: &RuleProperties) -> Result<(), String> {
-        self.illegal_field = names_property(properties, "illegalFieldModifiers");
-        self.allowed_field = names_property(properties, "allowedFieldModifiers");
-        self.illegal_method = names_property(properties, "illegalMethodModifiers");
-        self.allowed_method = names_property(properties, "allowedMethodModifiers");
+        self.illegal_field = modifier_sets(properties, "illegalFieldModifiers");
+        self.allowed_field = modifier_sets(properties, "allowedFieldModifiers");
+        self.illegal_method = modifier_sets(properties, "illegalMethodModifiers");
+        self.allowed_method = modifier_sets(properties, "allowedMethodModifiers");
+        self.illegal_property = modifier_sets(properties, "illegalPropertyModifiers");
+        self.allowed_property = modifier_sets(properties, "allowedPropertyModifiers");
+        self.ignore_method_names = names_property(properties, "ignoreMethodNames");
+        self.ignore_method_annotations =
+            names_property(properties, "ignoreMethodsWithAnnotationNames");
         Ok(())
     }
 }
@@ -464,10 +481,40 @@ fn method_modifiers(method: &groovylint_syntax::ast::MethodDecl) -> Vec<&'static
     modifiers
 }
 
-fn matches_any(modifiers: &[&str], configured: &[String]) -> bool {
-    configured
-        .iter()
-        .any(|wanted| modifiers.contains(&wanted.as_str()))
+fn matches_any(modifiers: &[&str], configured: &[Vec<String>]) -> bool {
+    configured.iter().any(|set| {
+        set.iter()
+            .all(|wanted| modifiers.contains(&wanted.as_str()))
+    })
+}
+
+impl IllegalClassMemberRule {
+    fn check_field(
+        &self,
+        name: &str,
+        modifiers: &[&str],
+        is_property: bool,
+        span: groovylint_core::Span,
+        sink: &mut DiagnosticSink<'_>,
+    ) {
+        let (illegal, allowed) = if is_property
+            && (!self.illegal_property.is_empty() || !self.allowed_property.is_empty())
+        {
+            (&self.illegal_property, &self.allowed_property)
+        } else {
+            (&self.illegal_field, &self.allowed_field)
+        };
+        if matches_any(modifiers, illegal) {
+            let kind = if is_property { "property" } else { "field" };
+            sink.report(span, format!("{kind} \"{name}\" has an illegal modifier"));
+        } else if !allowed.is_empty() && !matches_any(modifiers, allowed) {
+            let kind = if is_property { "property" } else { "field" };
+            sink.report(
+                span,
+                format!("{kind} \"{name}\" does not have an allowed modifier"),
+            );
+        }
+    }
 }
 
 impl FileRule for IllegalClassMemberRule {
@@ -480,24 +527,62 @@ impl FileRule for IllegalClassMemberRule {
                 match member {
                     Item::Field(field) => {
                         let modifiers = field_modifiers(field);
-                        if matches_any(&modifiers, &self.illegal_field) {
-                            sink.report(
-                                field.span,
-                                format!("Field \"{}\" has an illegal modifier", field.name),
-                            );
-                        } else if !self.allowed_field.is_empty()
-                            && !matches_any(&modifiers, &self.allowed_field)
-                        {
-                            sink.report(
-                                field.span,
-                                format!(
-                                    "Field \"{}\" does not have an allowed modifier",
-                                    field.name
-                                ),
-                            );
-                        }
+                        let is_property =
+                            !field.is_public && !field.is_private && !field.is_protected;
+                        self.check_field(&field.name, &modifiers, is_property, field.span, sink);
+                    }
+                    Item::Statement(statement) => {
+                        let (name, span) = match statement {
+                            Stmt::Expr(expr) => {
+                                let ExprKind::Variable(name) = &expr.kind else {
+                                    continue;
+                                };
+                                (name.as_str(), expr.span)
+                            }
+                            Stmt::VarDecl(decl) => (decl.name.as_str(), decl.span),
+                            _ => continue,
+                        };
+                        let line = context.source.line_col(span.start).line;
+                        let text = context.source.line_text(line).unwrap_or_default();
+                        let Some(position) = text.find(name) else {
+                            continue;
+                        };
+                        let words: Vec<&str> = text
+                            .get(..position)
+                            .unwrap_or_default()
+                            .split_whitespace()
+                            .filter(|word| {
+                                matches!(
+                                    *word,
+                                    "public"
+                                        | "private"
+                                        | "protected"
+                                        | "static"
+                                        | "final"
+                                        | "transient"
+                                        | "volatile"
+                                )
+                            })
+                            .collect();
+                        let is_property = !words
+                            .iter()
+                            .any(|word| matches!(*word, "public" | "private" | "protected"));
+                        self.check_field(name, &words, is_property, span, sink);
                     }
                     Item::Method(method) => {
+                        if self
+                            .ignore_method_names
+                            .iter()
+                            .any(|pattern| wildcard_matches(pattern, &method.name))
+                            || self.ignore_method_annotations.iter().any(|pattern| {
+                                method
+                                    .annotations
+                                    .iter()
+                                    .any(|annotation| wildcard_matches(pattern, annotation))
+                            })
+                        {
+                            continue;
+                        }
                         let modifiers = method_modifiers(method);
                         if matches_any(&modifiers, &self.illegal_method) {
                             sink.report(
