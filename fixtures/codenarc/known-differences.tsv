@@ -156,7 +156,6 @@ SystemOutPrint/*	other-line: the rule fires but on a different line
 ThisReferenceEscapesConstructor/*	other-line: the rule fires but on a different line
 TrailingComma/*	missed: we do not report this case yet
 TrailingWhitespace/*	other-line: the rule fires but on a different line
-UnnecessaryCast/*	false-positive: we report a case CodeNarc allows
 UnnecessaryCatchBlock/*	false-positive: we report a case CodeNarc allows
 UnnecessaryCollectCall/*	false-positive: we report a case CodeNarc allows
 UnnecessaryDefInFieldDeclaration/*	ours-parser: our parser rejects this syntax

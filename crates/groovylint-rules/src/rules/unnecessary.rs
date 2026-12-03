@@ -1995,23 +1995,23 @@ impl AstRule for UnnecessaryCastRule {
         let target = type_name.rsplit('.').next().unwrap_or(type_name);
         let matches_literal = match &unparen(inner).kind {
             ExprKind::Literal(Literal::String(_)) => target == "String",
-            ExprKind::Literal(Literal::Number(_)) => matches!(
-                target,
-                "int"
-                    | "Integer"
-                    | "long"
-                    | "Long"
-                    | "double"
-                    | "Double"
-                    | "float"
-                    | "Float"
-                    | "short"
-                    | "Short"
-                    | "byte"
-                    | "Byte"
-                    | "BigDecimal"
-                    | "BigInteger"
-            ),
+            ExprKind::Literal(Literal::Number(text)) => {
+                let natural = if text.ends_with(['l', 'L']) {
+                    "long"
+                } else if text.contains(['.', 'e', 'E']) {
+                    "BigDecimal"
+                } else {
+                    "int"
+                };
+                match natural {
+                    "long" => matches!(target, "long" | "Long"),
+                    "BigDecimal" => matches!(
+                        target,
+                        "BigDecimal" | "double" | "Double" | "float" | "Float"
+                    ),
+                    _ => matches!(target, "int" | "Integer"),
+                }
+            }
             ExprKind::List(_) => matches!(target, "List" | "ArrayList" | "Collection" | "Iterable"),
             ExprKind::Map(_) => matches!(target, "Map" | "HashMap" | "LinkedHashMap"),
             _ => false,
