@@ -1365,7 +1365,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "Opening braces should be followed by a space.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(SpaceAfterOpeningBraceRule)),
+            || RuleInstanceImpl::Ast(Box::new(SpaceAfterOpeningBraceRule::default())),
         ),
         descriptor(
             RuleMeta::new(
@@ -1806,13 +1806,27 @@ fn check_space_after_token(
 }
 
 /// Flags block braces that are not followed by whitespace.
-pub struct SpaceAfterOpeningBraceRule;
+#[derive(Default)]
+pub struct SpaceAfterOpeningBraceRule {
+    ignore_empty_block: bool,
+    check_closure_map_entry_value: Option<bool>,
+}
 
-impl Rule for SpaceAfterOpeningBraceRule {}
+impl Rule for SpaceAfterOpeningBraceRule {
+    fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
+        self.ignore_empty_block = properties
+            .get("ignoreEmptyBlock")
+            .is_some_and(|value| value == "true");
+        self.check_closure_map_entry_value = properties
+            .get("checkClosureMapEntryValue")
+            .map(|value| value != "false");
+        Ok(())
+    }
+}
 
 impl AstRule for SpaceAfterOpeningBraceRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Block)
+        NodeMask::of(NodeKind::Block).union(NodeMask::of(NodeKind::Class))
     }
 
     fn enter(
@@ -1821,23 +1835,49 @@ impl AstRule for SpaceAfterOpeningBraceRule {
         context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
-        let NodeRef::Block(block) = node else {
-            return;
+        let offset = match node {
+            NodeRef::Block(block) => {
+                if self.ignore_empty_block && block.statements.is_empty() {
+                    return;
+                }
+                block.span.start
+            }
+            NodeRef::Class(class) => {
+                match brace_offset(context, class.span.start, class.span.end) {
+                    Some(offset) => offset,
+                    None => return,
+                }
+            }
+            _ => return,
         };
         let source = context.source.text();
+        if self.ignore_empty_block
+            && source
+                .get(offset + 1..)
+                .is_some_and(|rest| rest.trim_start().starts_with('}'))
+        {
+            return;
+        }
+        if self.check_closure_map_entry_value == Some(false)
+            && source
+                .get(..offset)
+                .is_some_and(|text| text.trim_end().ends_with(':'))
+        {
+            return;
+        }
         let Some(after) = source
-            .get(block.span.start + 1..)
+            .get(offset + 1..)
             .and_then(|rest| rest.chars().next())
         else {
             return;
         };
-        if after.is_whitespace() || after == '}' {
+        if after.is_whitespace() {
             return;
         }
         report_line(
             context,
             sink,
-            line_of(context, block.span.start),
+            line_of(context, offset),
             "The opening brace is not followed by a space or whitespace",
         );
     }

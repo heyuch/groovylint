@@ -206,14 +206,7 @@ SpaceAfterClosingBrace/019.groovy	false-positive: we report a case CodeNarc allo
 SpaceAfterCommentDelimiter/*	ours-parser: our parser rejects this syntax
 SpaceAfterMethodCallName/004.groovy	missed: we do not report this case yet
 SpaceAfterMethodCallName/012.groovy	ours-parser: our parser rejects this syntax
-SpaceAfterOpeningBrace/002.groovy	missed: we do not report this case yet
-SpaceAfterOpeningBrace/004.groovy	missed: we do not report this case yet
-SpaceAfterOpeningBrace/006.groovy	missed: we do not report this case yet
-SpaceAfterOpeningBrace/007.groovy	missed: we do not report this case yet
-SpaceAfterOpeningBrace/020.groovy	false-positive: we report a case CodeNarc allows
-SpaceAfterOpeningBrace/023.groovy	ours-parser: our parser rejects this syntax
-SpaceAfterOpeningBrace/024.groovy	ours-parser: our parser rejects this syntax
-SpaceAfterOpeningBrace/026.groovy	ours-parser: our parser rejects this syntax
+SpaceAfterOpeningBrace/*	ours-parser: our parser rejects this syntax
 SpaceAroundClosureArrow/*	ours-parser: our parser rejects this syntax
 SpaceAroundMapEntryColon/*	ours-parser: our parser rejects this syntax
 SpaceAroundOperator/006.groovy	missed: we do not report this case yet

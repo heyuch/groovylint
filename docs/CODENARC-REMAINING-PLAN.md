@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2489 matching CodeNarc
- 327 known differences
+2494 matching CodeNarc
+ 322 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -231,6 +231,9 @@ Phase 2, semantic/type:
 - `UnusedPrivateMethod` now includes script-level private methods.
 - `UnusedPrivateMethodParameter` now honors anonymous-class references.
   Phase 3 is complete.
+- Phase 1 partial: `SpaceAfterOpeningBrace` now handles class braces,
+  `ignoreEmptyBlock`, empty class bodies and closure map-entry values. Five
+  cases pass; three remain parser-blocked.
 - Fixed `UnnecessaryNullCheckBeforeInstanceOf` in both operand orders and
   `UnnecessaryParenthesesForMethodCallWithClosure` for receiver-qualified
   calls.
@@ -238,7 +241,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2489 matching
- 327 known differences
+2494 matching
+ 322 known differences
   55 parser-blocked
 ```
