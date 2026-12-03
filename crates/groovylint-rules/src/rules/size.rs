@@ -1,12 +1,11 @@
 //! `CodeNarc` size and complexity metrics.
 
 use groovylint_core::{Severity, Span};
-use groovylint_syntax::ast::{BinaryOp, ClassDecl, Expr, ExprKind, Item, MethodDecl, Stmt};
+use groovylint_syntax::ast::{BinaryOp, Block, ClassDecl, Expr, ExprKind, Item, MethodDecl, Stmt};
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
 use crate::rule::{
-    AstRule, Category, DiagnosticSink, FileContext, FileRule, NodeKind, NodeMask, NodeRef, Rule,
-    RuleMeta, RuleProperties,
+    Category, DiagnosticSink, FileContext, FileRule, NodeRef, Rule, RuleMeta, RuleProperties,
 };
 
 fn line_span(context: &FileContext<'_>, span: Span) -> usize {
@@ -44,7 +43,7 @@ fn methods(class: &ClassDecl) -> Vec<&MethodDecl> {
 struct Unit {
     name: String,
     span: Span,
-    body: groovylint_syntax::ast::Block,
+    body: Block,
 }
 
 /// The measurable units of a class, including closures stored in fields.
@@ -95,7 +94,7 @@ fn script_units(script: &groovylint_syntax::ast::Script) -> Vec<Unit> {
         units.push(Unit {
             name: "run".to_string(),
             span,
-            body: groovylint_syntax::ast::Block { span, statements },
+            body: Block { span, statements },
         });
     }
     for item in &script.items {
@@ -147,14 +146,14 @@ impl Counts {
 }
 
 /// Counts assignments, branches and conditions the way `GMetrics` does.
-fn abc_counts(body: &groovylint_syntax::ast::Block) -> Counts {
+fn abc_counts(body: &Block) -> Counts {
     let mut counter = MetricCounter::default();
     crate::traverse::walk_block(body, &mut counter);
     counter.counts
 }
 
 /// Counts decision points the way `GMetrics`' cyclomatic metric does.
-fn cyclomatic(body: &groovylint_syntax::ast::Block) -> usize {
+fn cyclomatic(body: &Block) -> usize {
     let mut counter = MetricCounter::default();
     crate::traverse::walk_block(body, &mut counter);
     1 + counter.decisions
@@ -733,15 +732,11 @@ impl FileRule for AbcMetricRule {
 /// Flags deeply nested blocks.
 pub struct NestedBlockDepthRule {
     max_depth: usize,
-    depth: usize,
 }
 
 impl Default for NestedBlockDepthRule {
     fn default() -> Self {
-        Self {
-            max_depth: 5,
-            depth: 0,
-        }
+        Self { max_depth: 5 }
     }
 }
 
@@ -756,40 +751,283 @@ impl Rule for NestedBlockDepthRule {
     }
 }
 
-impl AstRule for NestedBlockDepthRule {
-    fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::If)
-            .union(NodeMask::of(NodeKind::While))
-            .union(NodeMask::of(NodeKind::For))
-            .union(NodeMask::of(NodeKind::ForEach))
-            .union(NodeMask::of(NodeKind::Try))
-            .union(NodeMask::of(NodeKind::Switch))
+impl FileRule for NestedBlockDepthRule {
+    fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
+        let _ = context;
+        let mut checker = DepthChecker {
+            sink,
+            max_depth: self.max_depth,
+        };
+        for item in &context.script.items {
+            checker.item(item, 0);
+        }
+    }
+}
+
+struct DepthChecker<'a, 'b> {
+    sink: &'a mut DiagnosticSink<'b>,
+    max_depth: usize,
+}
+
+impl DepthChecker<'_, '_> {
+    fn item(&mut self, item: &Item, depth: usize) {
+        match item {
+            Item::Class(class) => {
+                for member in &class.members {
+                    self.item(member, depth);
+                }
+            }
+            Item::Method(method) => {
+                for param in &method.params {
+                    if let Some(value) = &param.default_value {
+                        self.expr(value, depth, false);
+                    }
+                }
+                if let Some(body) = &method.body {
+                    self.block(body, depth, false);
+                }
+            }
+            Item::Field(field) => {
+                if let Some(init) = &field.init {
+                    self.expr(init, depth, true);
+                }
+            }
+            Item::Initializer(initializer) => self.block(&initializer.body, depth, false),
+            Item::Statement(statement) => self.statement(statement, depth),
+            Item::Group(items) => {
+                for item in items {
+                    self.item(item, depth);
+                }
+            }
+        }
     }
 
-    fn enter(
-        &mut self,
-        node: NodeRef<'_>,
-        _context: &FileContext<'_>,
-        sink: &mut DiagnosticSink<'_>,
-    ) {
-        self.depth += 1;
-        if self.depth > self.max_depth
-            && let NodeRef::Stmt(stmt) = node
-        {
-            sink.report(
-                stmt.span(),
+    fn block(&mut self, block: &Block, depth: usize, count: bool) {
+        if count && depth > self.max_depth {
+            self.sink.report(
+                block.span,
+                format!("The block is nested deeper than {} levels", self.max_depth),
+            );
+        }
+        for statement in &block.statements {
+            self.statement(statement, depth);
+        }
+    }
+
+    fn statement(&mut self, statement: &Stmt, depth: usize) {
+        match statement {
+            Stmt::Block(block) => self.block(block, depth, false),
+            Stmt::If(if_stmt) => {
+                self.expr(&if_stmt.condition, depth, false);
+                self.branch(&if_stmt.then_branch, depth);
+                if let Some(else_branch) = &if_stmt.else_branch {
+                    self.branch(else_branch, depth);
+                }
+            }
+            Stmt::While(while_stmt) => {
+                self.expr(&while_stmt.condition, depth, false);
+                self.branch(&while_stmt.body, depth);
+            }
+            Stmt::DoWhile(do_while) => {
+                self.branch(&do_while.body, depth);
+                self.expr(&do_while.condition, depth, false);
+            }
+            Stmt::For(for_stmt) => {
+                if let Some(init) = &for_stmt.init {
+                    self.statement(init, depth);
+                }
+                if let Some(condition) = &for_stmt.condition {
+                    self.expr(condition, depth, false);
+                }
+                if let Some(update) = &for_stmt.update {
+                    self.expr(update, depth, false);
+                }
+                self.branch(&for_stmt.body, depth);
+            }
+            Stmt::ForEach(for_each) => {
+                self.expr(&for_each.iterable, depth, false);
+                self.branch(&for_each.body, depth);
+            }
+            Stmt::Try(try_stmt) => {
+                self.block(&try_stmt.body, depth + 1, true);
+                for catch in &try_stmt.catches {
+                    if depth + 1 > self.max_depth {
+                        self.sink.report(
+                            catch.span,
+                            format!("The block is nested deeper than {} levels", self.max_depth),
+                        );
+                    }
+                    for statement in &catch.body.statements {
+                        self.statement(statement, depth + 1);
+                    }
+                }
+                if let Some(finally) = &try_stmt.finally {
+                    self.block(finally, depth + 1, true);
+                }
+            }
+            Stmt::Synchronized(synchronized) => {
+                self.expr(&synchronized.expression, depth, false);
+                self.report_counted(synchronized.span, depth + 1);
+                self.branch(&synchronized.body, depth + 1);
+            }
+            Stmt::Switch(switch_stmt) => {
+                self.expr(&switch_stmt.expression, depth, false);
+                for case in &switch_stmt.cases {
+                    if let Some(label) = &case.label {
+                        self.expr(label, depth, false);
+                    }
+                    self.report_counted(case.span, depth + 1);
+                    for statement in &case.body {
+                        self.statement(statement, depth + 1);
+                    }
+                }
+            }
+            Stmt::VarDecl(declaration) => {
+                if let Some(init) = &declaration.init {
+                    self.expr(init, depth, false);
+                }
+            }
+            Stmt::Return(return_stmt) => {
+                if let Some(value) = &return_stmt.value {
+                    self.expr(value, depth, false);
+                }
+            }
+            Stmt::Throw(throw_stmt) => self.expr(&throw_stmt.value, depth, false),
+            Stmt::Assert(assert_stmt) => {
+                self.expr(&assert_stmt.condition, depth, false);
+                if let Some(message) = &assert_stmt.message {
+                    self.expr(message, depth, false);
+                }
+            }
+            Stmt::Expr(expr) => self.expr(expr, depth, false),
+            Stmt::Break(_) | Stmt::Continue(_) | Stmt::Empty(_) => {}
+        }
+    }
+
+    fn branch(&mut self, branch: &Stmt, depth: usize) {
+        match branch {
+            Stmt::Block(block) => self.block(block, depth + 1, true),
+            Stmt::If(nested) => {
+                // `else if` is not itself a block; its branches still count.
+                self.statement(&Stmt::If(nested.clone()), depth);
+            }
+            _ => self.statement(branch, depth),
+        }
+    }
+
+    fn is_builder(expr: &Expr) -> bool {
+        let name = match &expr.kind {
+            ExprKind::Variable(name)
+            | ExprKind::New {
+                type_name: name, ..
+            }
+            | ExprKind::Call { name, .. } => name.as_str(),
+            _ => return false,
+        };
+        name.ends_with("Builder") || name.ends_with("builder")
+    }
+
+    fn report_counted(&mut self, span: Span, depth: usize) {
+        if depth > self.max_depth {
+            self.sink.report(
+                span,
                 format!("The block is nested deeper than {} levels", self.max_depth),
             );
         }
     }
 
-    fn exit(
-        &mut self,
-        _node: NodeRef<'_>,
-        _context: &FileContext<'_>,
-        _sink: &mut DiagnosticSink<'_>,
-    ) {
-        self.depth = self.depth.saturating_sub(1);
+    fn expr(&mut self, expr: &Expr, depth: usize, field_init: bool) {
+        match &expr.kind {
+            ExprKind::Closure { params, body, .. } => {
+                for param in params {
+                    if let Some(value) = &param.default_value {
+                        self.expr(value, depth, false);
+                    }
+                }
+                if field_init {
+                    self.block(body, depth, false);
+                } else {
+                    self.report_counted(expr.span, depth + 1);
+                    self.block(body, depth + 1, false);
+                }
+            }
+            ExprKind::Property { receiver, .. } => self.expr(receiver, depth, false),
+            ExprKind::Call { receiver, args, .. } => {
+                if let Some(receiver) = receiver
+                    && Self::is_builder(receiver)
+                {
+                    return;
+                }
+                if let Some(receiver) = receiver {
+                    self.expr(receiver, depth, false);
+                }
+                for arg in args {
+                    self.expr(arg, depth, false);
+                }
+            }
+            ExprKind::New { args, body, .. } => {
+                for arg in args {
+                    self.expr(arg, depth, false);
+                }
+                if let Some(items) = body {
+                    for item in items {
+                        self.item(item, depth);
+                    }
+                }
+            }
+            ExprKind::Binary { left, right, .. } => {
+                self.expr(left, depth, false);
+                self.expr(right, depth, false);
+            }
+            ExprKind::Unary { operand, .. } => self.expr(operand, depth, false),
+            ExprKind::Assign { target, value, .. } => {
+                self.expr(target, depth, false);
+                self.expr(value, depth, false);
+            }
+            ExprKind::Ternary {
+                condition,
+                then_expr,
+                else_expr,
+                ..
+            } => {
+                self.expr(condition, depth, false);
+                self.expr(then_expr, depth, false);
+                self.expr(else_expr, depth, false);
+            }
+            ExprKind::List(items) => {
+                for item in items {
+                    self.expr(item, depth, false);
+                }
+            }
+            ExprKind::Map(entries) => {
+                for (key, value) in entries {
+                    self.expr(key, depth, false);
+                    self.expr(value, depth, false);
+                }
+            }
+            ExprKind::Index { target, index, .. } => {
+                self.expr(target, depth, false);
+                self.expr(index, depth, false);
+            }
+            ExprKind::Cast { expr, .. }
+            | ExprKind::Paren(expr)
+            | ExprKind::NamedArg { value: expr, .. } => {
+                self.expr(expr, depth, false);
+            }
+            ExprKind::Switch { scrutinee, cases } => {
+                self.expr(scrutinee, depth, false);
+                for case in cases {
+                    if let Some(label) = &case.label {
+                        self.expr(label, depth, false);
+                    }
+                    self.report_counted(case.span, depth + 1);
+                    for statement in &case.body {
+                        self.statement(statement, depth + 1);
+                    }
+                }
+            }
+            ExprKind::Literal(_) | ExprKind::Variable(_) | ExprKind::This | ExprKind::Super => {}
+        }
     }
 }
 
@@ -855,7 +1093,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Warning,
                 "Nested block depth.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(NestedBlockDepthRule::default())),
+            || RuleInstanceImpl::File(Box::new(NestedBlockDepthRule::default())),
         ),
         descriptor(
             RuleMeta::new(

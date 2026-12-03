@@ -55,6 +55,21 @@ fn simple_name(name: &str) -> &str {
     name.rsplit('.').next().unwrap_or(name)
 }
 
+/// Matches a `CodeNarc` name pattern with `*` and `?` wildcards.
+fn wildcard_matches(pattern: &str, name: &str) -> bool {
+    fn matches(pattern: &[u8], name: &[u8]) -> bool {
+        match pattern.split_first() {
+            None => name.is_empty(),
+            Some((b'*', rest)) => {
+                matches(rest, name) || (!name.is_empty() && matches(pattern, &name[1..]))
+            }
+            Some((b'?', rest)) => !name.is_empty() && matches(rest, &name[1..]),
+            Some((character, rest)) => name.first() == Some(character) && matches(rest, &name[1..]),
+        }
+    }
+    matches(pattern.as_bytes(), name.as_bytes())
+}
+
 /// A rule pattern backed by a backtracking engine so that configured
 /// lookarounds work like they do in `CodeNarc`.
 #[derive(Clone)]
@@ -94,6 +109,8 @@ pub struct NamePatternRule {
     target: NameTarget,
     /// Pattern for `static final` declarations.
     static_final_pattern: Option<Pattern>,
+    /// Pattern for `private static final` declarations, when configured.
+    private_static_final_pattern: Option<Pattern>,
     /// Pattern for `final` declarations, when configured.
     final_pattern: Option<Pattern>,
     /// Pattern for `static` declarations, when configured.
@@ -134,6 +151,10 @@ impl Rule for NamePatternRule {
                 "staticFinalRegex",
                 &Pattern::default_upper_snake(),
             )?);
+            self.private_static_final_pattern = match properties.get("privateStaticFinalRegex") {
+                None => None,
+                Some(pattern) => Some(compile_anchored(pattern)?),
+            };
             self.final_pattern = match properties.get("finalRegex") {
                 None => None,
                 Some(pattern) => Some(compile_anchored(pattern)?),
@@ -149,11 +170,17 @@ impl Rule for NamePatternRule {
 
 impl NamePatternRule {
     fn is_ignored(&self, name: &str) -> bool {
-        self.ignored.iter().any(|ignored| ignored == name)
+        self.ignored
+            .iter()
+            .any(|pattern| wildcard_matches(pattern, name))
     }
 
-    fn matches(&self, name: &str, is_static: bool, is_final: bool) -> bool {
+    fn matches(&self, name: &str, is_static: bool, is_final: bool, is_private: bool) -> bool {
         let selected = match (is_static, is_final) {
+            (true, true) if is_private => self
+                .private_static_final_pattern
+                .as_ref()
+                .or(self.static_final_pattern.as_ref()),
             (true, true) => self.static_final_pattern.as_ref(),
             (true, false) => self.static_pattern.as_ref(),
             (false, true) => self.final_pattern.as_ref(),
@@ -190,10 +217,17 @@ impl crate::traverse::AstVisitor for DeclarationNameVisitor<'_, '_> {
     fn enter(&mut self, node: NodeRef<'_>) {
         match node {
             NodeRef::Stmt(Stmt::VarDecl(decl)) => {
-                if !matches!(self.rule.target, NameTarget::Variable) {
+                if !matches!(self.rule.target, NameTarget::Variable)
+                    || decl
+                        .annotations
+                        .iter()
+                        .any(|annotation| simple_name(annotation) == "Field")
+                {
                     return;
                 }
-                if self.rule.is_ignored(&decl.name) || self.rule.matches(&decl.name, false, false) {
+                if self.rule.is_ignored(&decl.name)
+                    || self.rule.matches(&decl.name, false, false, false)
+                {
                     return;
                 }
                 self.sink.report(
@@ -224,7 +258,9 @@ impl DeclarationNameVisitor<'_, '_> {
             return;
         }
         for param in params {
-            if self.rule.is_ignored(&param.name) || self.rule.matches(&param.name, false, false) {
+            if self.rule.is_ignored(&param.name)
+                || self.rule.matches(&param.name, false, false, false)
+            {
                 continue;
             }
             self.sink.report(
@@ -258,10 +294,20 @@ impl NamePatternRule {
             }
             Item::Field(field) => {
                 if matches!(self.target, NameTarget::Field) {
+                    // CodeNarc's FieldName only checks fields with an access
+                    // modifier; unmodified fields are Groovy properties.
+                    if !field.is_private && !field.is_public && !field.is_protected {
+                        return;
+                    }
                     if self.is_ignored(&field.name) {
                         return;
                     }
-                    if !self.matches(&field.name, field.is_static, field.is_final) {
+                    if !self.matches(
+                        &field.name,
+                        field.is_static,
+                        field.is_final,
+                        field.is_private,
+                    ) {
                         sink.report(
                             field.span,
                             format!(
@@ -279,7 +325,12 @@ impl NamePatternRule {
                     && !field.is_private
                     && !field.is_public
                     && !self.is_ignored(&field.name)
-                    && !self.matches(&field.name, field.is_static, field.is_final)
+                    && !self.matches(
+                        &field.name,
+                        field.is_static,
+                        field.is_final,
+                        field.is_private,
+                    )
                 {
                     sink.report(
                         field.span,
@@ -312,7 +363,7 @@ impl NamePatternRule {
         if !applies {
             return;
         }
-        if self.matches(&class.name, false, false) {
+        if self.matches(&class.name, false, false, false) {
             return;
         }
         sink.report(
@@ -336,7 +387,7 @@ impl NamePatternRule {
         }
         if matches!(self.target, NameTarget::Method)
             && !self.is_ignored(&method.name)
-            && !self.matches(&method.name, false, false)
+            && !self.matches(&method.name, false, false, false)
         {
             sink.report(
                 method.span,
@@ -805,6 +856,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                     ignored: Vec::new(),
                     target: NameTarget::Class,
                     static_final_pattern: None,
+                    private_static_final_pattern: None,
                     final_pattern: None,
                     static_pattern: None,
                     classes: ClassStack::default(),
@@ -825,6 +877,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                     ignored: Vec::new(),
                     target: NameTarget::Interface,
                     static_final_pattern: None,
+                    private_static_final_pattern: None,
                     final_pattern: None,
                     static_pattern: None,
                     classes: ClassStack::default(),
@@ -845,6 +898,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                     ignored: Vec::new(),
                     target: NameTarget::AbstractClass,
                     static_final_pattern: None,
+                    private_static_final_pattern: None,
                     final_pattern: None,
                     static_pattern: None,
                     classes: ClassStack::default(),
@@ -865,6 +919,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                     ignored: Vec::new(),
                     target: NameTarget::Method,
                     static_final_pattern: None,
+                    private_static_final_pattern: None,
                     final_pattern: None,
                     static_pattern: None,
                     classes: ClassStack::default(),
@@ -885,6 +940,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                     ignored: Vec::new(),
                     target: NameTarget::Parameter,
                     static_final_pattern: None,
+                    private_static_final_pattern: None,
                     final_pattern: None,
                     static_pattern: None,
                     classes: ClassStack::default(),
@@ -905,6 +961,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                     ignored: Vec::new(),
                     target: NameTarget::Property,
                     static_final_pattern: Some(upper_snake()),
+                    private_static_final_pattern: None,
                     final_pattern: None,
                     static_pattern: None,
                     classes: ClassStack::default(),
@@ -925,6 +982,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                     ignored: vec!["serialVersionUID".to_string()],
                     target: NameTarget::Field,
                     static_final_pattern: Some(upper_snake()),
+                    private_static_final_pattern: None,
                     final_pattern: None,
                     static_pattern: None,
                     classes: ClassStack::default(),
@@ -955,6 +1013,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                     ignored: Vec::new(),
                     target: NameTarget::Variable,
                     static_final_pattern: Some(upper_snake()),
+                    private_static_final_pattern: None,
                     final_pattern: None,
                     static_pattern: None,
                     classes: ClassStack::default(),

@@ -327,13 +327,16 @@ instantiation_rule!(
 );
 
 /// Flags an `else` branch after an `if` chain where every branch returns.
-pub struct UnnecessaryElseStatementRule;
+#[derive(Default)]
+pub struct UnnecessaryElseStatementRule {
+    visited: std::collections::BTreeSet<(usize, usize)>,
+}
 
 impl Rule for UnnecessaryElseStatementRule {}
 
 impl AstRule for UnnecessaryElseStatementRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::If)
+        NodeMask::of(NodeKind::If).union(NodeMask::of(NodeKind::Script))
     }
 
     fn enter(
@@ -342,39 +345,60 @@ impl AstRule for UnnecessaryElseStatementRule {
         _context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
+        if matches!(node, NodeRef::Script(_)) {
+            self.visited.clear();
+            return;
+        }
         let NodeRef::Stmt(Stmt::If(if_stmt)) = node else {
             return;
         };
-        let Some(else_span) = if_stmt.else_span else {
+        if self
+            .visited
+            .contains(&(if_stmt.span.start, if_stmt.span.end))
+        {
+            return;
+        }
+
+        let mut chain = Vec::new();
+        let mut current = if_stmt;
+        let final_else = loop {
+            chain.push((current.span.start, current.span.end));
+            match current.else_branch.as_deref() {
+                Some(Stmt::If(next)) => current = next,
+                _ => break current.else_branch.as_deref(),
+            }
+        };
+        self.visited.extend(chain);
+        let Some(final_else) = final_else else {
             return;
         };
-
+        if final_else.is_empty_block() {
+            return;
+        }
         let mut current = if_stmt;
         loop {
-            if !block_ends_with_return(&current.then_branch) {
+            if !all_branches_return(&current.then_branch) {
                 return;
             }
             match current.else_branch.as_deref() {
                 Some(Stmt::If(next)) => current = next,
-                Some(_) => break,
-                None => return,
+                _ => break,
             }
         }
-
         sink.report(
-            else_span,
+            final_else.span(),
             "When an if statement block ends with a return statement the else is unnecessary",
         );
     }
 }
 
-fn block_ends_with_return(statement: &Stmt) -> bool {
+fn all_branches_return(statement: &Stmt) -> bool {
     match statement {
         Stmt::Return(_) => true,
-        Stmt::Block(block) => block
-            .statements
-            .last()
-            .is_some_and(|last| matches!(last, Stmt::Return(_))),
+        Stmt::Block(block) => block.statements.iter().any(all_branches_return),
+        Stmt::If(if_stmt) => if_stmt.else_branch.as_deref().is_some_and(|else_branch| {
+            all_branches_return(&if_stmt.then_branch) && all_branches_return(else_branch)
+        }),
         _ => false,
     }
 }
@@ -2393,7 +2417,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "The else branch is unnecessary after returning branches.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(UnnecessaryElseStatementRule)),
+            || RuleInstanceImpl::Ast(Box::new(UnnecessaryElseStatementRule::default())),
         ),
         descriptor(
             RuleMeta::new(

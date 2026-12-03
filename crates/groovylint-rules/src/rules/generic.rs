@@ -273,14 +273,94 @@ impl FileRule for IllegalSubclassRule {
 /// Rejects fields on classes that should stay stateless.
 #[derive(Default)]
 pub struct StatelessClassRule {
-    class_names: Vec<String>,
+    apply_class_names: Vec<String>,
+    apply_file_names: Vec<String>,
+    apply_files_matching: bool,
+    ignored_names: Vec<String>,
+    ignored_types: Vec<String>,
 }
 
 impl Rule for StatelessClassRule {
     fn configure(&mut self, properties: &RuleProperties) -> Result<(), String> {
-        self.class_names = names_property(properties, "classNames");
+        self.apply_class_names = names_property(properties, "applyToClassNames");
+        self.apply_file_names = names_property(properties, "applyToFileNames");
+        self.apply_files_matching = properties.get("applyToFilesMatching").is_some();
+        self.ignored_names = names_property(properties, "ignoreFieldNames");
+        self.ignored_names
+            .extend(names_property(properties, "addToIgnoreFieldNames"));
+        self.ignored_types = names_property(properties, "ignoreFieldTypes");
         Ok(())
     }
+}
+
+impl StatelessClassRule {
+    fn applies_to(
+        &self,
+        context: &FileContext<'_>,
+        class: &groovylint_syntax::ast::ClassDecl,
+    ) -> bool {
+        if self.apply_class_names.is_empty()
+            && self.apply_file_names.is_empty()
+            && !self.apply_files_matching
+        {
+            return false;
+        }
+        if self
+            .apply_class_names
+            .iter()
+            .any(|pattern| wildcard_matches(pattern, &class.name))
+        {
+            return true;
+        }
+        let file_name = context
+            .source
+            .path()
+            .to_string_lossy()
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        self.apply_file_names
+            .iter()
+            .any(|pattern| wildcard_matches(pattern, &file_name))
+            || self.apply_files_matching
+    }
+
+    fn ignored_field(&self, field: &groovylint_syntax::ast::FieldDecl) -> bool {
+        field.is_final
+            || has_any_annotation(&field.annotations, &["Inject", "Value"])
+            || self
+                .ignored_names
+                .iter()
+                .any(|pattern| wildcard_matches(pattern, &field.name))
+            || self.ignored_types.iter().any(|pattern| {
+                wildcard_matches(
+                    pattern,
+                    field.type_name.as_deref().unwrap_or("java.lang.Object"),
+                )
+            })
+    }
+}
+
+fn has_any_annotation(annotations: &[String], names: &[&str]) -> bool {
+    annotations.iter().any(|annotation| {
+        let simple = simple_name(annotation);
+        names.contains(&simple)
+    })
+}
+
+fn wildcard_matches(pattern: &str, name: &str) -> bool {
+    fn matches(pattern: &[u8], name: &[u8]) -> bool {
+        match pattern.split_first() {
+            None => name.is_empty(),
+            Some((b'*', rest)) => {
+                matches(rest, name) || (!name.is_empty() && matches(pattern, &name[1..]))
+            }
+            Some((b'?', rest)) => !name.is_empty() && matches(rest, &name[1..]),
+            Some((character, rest)) => name.first() == Some(character) && matches(rest, &name[1..]),
+        }
+    }
+    matches(pattern.as_bytes(), name.as_bytes())
 }
 
 impl FileRule for StatelessClassRule {
@@ -289,14 +369,16 @@ impl FileRule for StatelessClassRule {
             let Item::Class(class) = item else {
                 continue;
             };
-            if !self.class_names.contains(&class.name) {
+            if !self.applies_to(context, class)
+                || has_any_annotation(&class.annotations, &["Immutable"])
+            {
                 continue;
             }
             for member in &class.members {
                 let Item::Field(field) = member else {
                     continue;
                 };
-                if field.is_static && field.is_final {
+                if self.ignored_field(field) {
                     continue;
                 }
                 sink.report(

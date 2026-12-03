@@ -676,7 +676,8 @@ impl AstRule for PrivateFieldCouldBeFinalRule {
                     if field.is_private
                         && !field.is_final
                         && (field.init.is_some()
-                            || constructor_assignments(&class.members).contains(&field.name)) =>
+                            || constructor_assignments(&class.members, &class.name)
+                                .contains(&field.name)) =>
                 {
                     Some(field.name.as_str())
                 }
@@ -743,15 +744,13 @@ impl AstRule for PrivateFieldCouldBeFinalRule {
 }
 
 /// Collects the field names assigned inside constructors.
-fn constructor_assignments(items: &[Item]) -> Vec<String> {
+fn constructor_assignments(items: &[Item], class_name: &str) -> Vec<String> {
     let mut names = Vec::new();
     for item in items {
         let Item::Method(method) = item else {
             continue;
         };
-        let is_constructor = items
-            .iter()
-            .any(|other| matches!(other, Item::Class(class) if class.name == method.name));
+        let is_constructor = method.name == class_name;
         if !is_constructor {
             continue;
         }
@@ -869,10 +868,9 @@ fn assignment_target(expr: &Expr) -> Option<String> {
     let ExprKind::Property { receiver, name, .. } = &expr.kind else {
         return None;
     };
-    let ExprKind::Variable(base) = &receiver.kind else {
-        return None;
-    };
-    (base == "this").then(|| name.clone())
+    let is_this = matches!(receiver.kind, ExprKind::This)
+        || matches!(&receiver.kind, ExprKind::Variable(base) if base == "this");
+    is_this.then(|| name.clone())
 }
 
 fn collect_statement_assignments(statement: &Stmt, in_constructor: bool, out: &mut Vec<String>) {
