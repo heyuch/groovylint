@@ -1657,9 +1657,19 @@ impl AstRule for UnnecessaryCatchBlockRule {
 }
 
 /// Flags a single public no-argument constructor with an empty body.
-pub struct UnnecessaryConstructorRule;
+#[derive(Default)]
+pub struct UnnecessaryConstructorRule {
+    ignore_annotations: bool,
+}
 
-impl Rule for UnnecessaryConstructorRule {}
+impl Rule for UnnecessaryConstructorRule {
+    fn configure(&mut self, properties: &RuleProperties) -> Result<(), String> {
+        self.ignore_annotations = properties
+            .get("ignoreAnnotations")
+            .is_some_and(|value| value == "true");
+        Ok(())
+    }
+}
 
 impl AstRule for UnnecessaryConstructorRule {
     fn interests(&self) -> NodeMask {
@@ -1690,10 +1700,20 @@ impl AstRule for UnnecessaryConstructorRule {
         if !constructor.params.is_empty() || constructor.is_private || constructor.is_protected {
             return;
         }
+        if self.ignore_annotations && !constructor.annotations.is_empty() {
+            return;
+        }
         let Some(body) = &constructor.body else {
             return;
         };
-        if !body.statements.is_empty() {
+        let only_super = body.statements.len() == 1
+            && matches!(
+                &body.statements[0],
+                Stmt::Expr(expr)
+                    if matches!(&expr.kind, ExprKind::Call { receiver: Some(receiver), args, .. }
+                        if args.is_empty() && matches!(unparen(receiver).kind, ExprKind::Super))
+            );
+        if !body.statements.is_empty() && !only_super {
             return;
         }
         sink.report(
@@ -1914,7 +1934,12 @@ impl AstRule for UnnecessaryGStringRule {
         let ExprKind::Literal(Literal::String(raw)) = &expr.kind else {
             return;
         };
-        if raw.starts_with('"') && !raw.starts_with("\"\"\"") && !raw.contains('$') {
+        let inner = raw
+            .trim_start_matches("\"\"\"")
+            .trim_end_matches("\"\"\"")
+            .trim_start_matches('"')
+            .trim_end_matches('"');
+        if raw.starts_with('"') && !raw.contains('$') && !inner.contains('\'') {
             sink.report(
                 expr.span,
                 "The string can be wrapped in single quotes instead of double quotes",
@@ -2474,7 +2499,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "An empty public no-argument constructor is unnecessary.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(UnnecessaryConstructorRule)),
+            || RuleInstanceImpl::Ast(Box::new(UnnecessaryConstructorRule::default())),
         ),
         descriptor(
             RuleMeta::new(

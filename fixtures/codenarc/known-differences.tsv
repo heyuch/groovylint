@@ -214,7 +214,6 @@ PublicFinalizeMethod/002.groovy	missed: we do not report this case yet
 PublicMethodsBeforeNonPublicMethods/*	false-positive: we report a case CodeNarc allows
 RequiredRegex/*	missed: we do not report this case yet
 RequiredString/*	missed: we do not report this case yet
-ReturnNullFromCatchBlock/*	missed: we do not report this case yet
 SerialPersistentFields/*	missed: we do not report this case yet
 SerializableClassMustDefineSerialVersionUID/*	false-positive: we report a case CodeNarc allows
 SpaceAfterClosingBrace/004.groovy	other-line: the rule fires but on a different line
@@ -260,7 +259,6 @@ SpaceBeforeOpeningBrace/018.groovy	false-positive: we report a case CodeNarc all
 StaticCalendarField/*	missed: we do not report this case yet
 StaticDateFormatField/*	missed: we do not report this case yet
 StaticSimpleDateFormatField/*	missed: we do not report this case yet
-SwallowThreadDeath/*	missed: we do not report this case yet
 SynchronizedReadObjectMethod/*	missed: we do not report this case yet
 SystemErrPrint/*	other-line: the rule fires but on a different line
 SystemExit/*	false-positive: we report a case CodeNarc allows
@@ -278,8 +276,6 @@ UnnecessaryBooleanInstantiation/*	missed: we do not report this case yet
 UnnecessaryCast/*	false-positive: we report a case CodeNarc allows
 UnnecessaryCatchBlock/*	false-positive: we report a case CodeNarc allows
 UnnecessaryCollectCall/*	false-positive: we report a case CodeNarc allows
-UnnecessaryConstructor/004.groovy	missed: we do not report this case yet
-UnnecessaryConstructor/010.groovy	false-positive: we report a case CodeNarc allows
 UnnecessaryDefInFieldDeclaration/011.groovy	missed: we do not report this case yet
 UnnecessaryDefInFieldDeclaration/014.groovy	ours-parser: our parser rejects this syntax
 UnnecessaryDefInMethodDeclaration/000.groovy	ours-parser: our parser rejects this syntax
@@ -294,8 +290,6 @@ UnnecessaryDefInVariableDeclaration/014.groovy	missed: we do not report this cas
 UnnecessaryDoubleInstantiation/*	false-positive: we report a case CodeNarc allows
 UnnecessaryFinalOnPrivateMethod/*	missed: we do not report this case yet
 UnnecessaryFloatInstantiation/*	false-positive: we report a case CodeNarc allows
-UnnecessaryGString/005.groovy	false-positive: we report a case CodeNarc allows
-UnnecessaryGString/007.groovy	missed: we do not report this case yet
 UnnecessaryIfStatement/*	missed: we do not report this case yet
 UnnecessaryInstanceOfCheck/*	ours-parser: our parser rejects this syntax
 UnnecessaryInstantiationToGetClass/*	false-positive: we report a case CodeNarc allows

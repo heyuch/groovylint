@@ -1245,6 +1245,28 @@ impl AstRule for ToStringReturnsNullRule {
     }
 }
 
+struct ThreadDeathRethrow<'a> {
+    variable: Option<&'a str>,
+    rethrown: bool,
+}
+
+impl crate::traverse::AstVisitor for ThreadDeathRethrow<'_> {
+    fn enter(&mut self, node: NodeRef<'_>) {
+        let NodeRef::Stmt(Stmt::Throw(throw_stmt)) = node else {
+            return;
+        };
+        let valid = match &throw_stmt.value.kind {
+            ExprKind::Variable(name) => self.variable == Some(name.as_str()),
+            ExprKind::New { type_name, .. } => simple_name(type_name) == "ThreadDeath",
+            _ => false,
+        };
+        if valid {
+            self.rethrown = true;
+        }
+    }
+    fn exit(&mut self, _node: NodeRef<'_>) {}
+}
+
 macro_rules! exception_type_rule {
     ($struct_name:ident, $rule:literal, $kind:literal, $types:expr, $message:literal, $description:literal) => {
         #[doc = $description]
@@ -1622,13 +1644,16 @@ impl AstRule for MissingNewInThrowStatementRule {
 }
 
 /// Flags `return null` inside catch blocks.
-pub struct ReturnNullFromCatchBlockRule;
+#[derive(Default)]
+pub struct ReturnNullFromCatchBlockRule {
+    void_methods: Vec<bool>,
+}
 
 impl Rule for ReturnNullFromCatchBlockRule {}
 
 impl AstRule for ReturnNullFromCatchBlockRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Try)
+        NodeMask::of(NodeKind::Method).union(NodeMask::of(NodeKind::Try))
     }
 
     fn enter(
@@ -1637,6 +1662,15 @@ impl AstRule for ReturnNullFromCatchBlockRule {
         _context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
+        if let NodeRef::Method(method) = node {
+            self.void_methods.push(
+                method
+                    .return_type
+                    .as_deref()
+                    .is_some_and(|name| simple_name(name) == "void"),
+            );
+            return;
+        }
         let NodeRef::Stmt(Stmt::Try(try_stmt)) = node else {
             return;
         };
@@ -1645,16 +1679,30 @@ impl AstRule for ReturnNullFromCatchBlockRule {
                 let Stmt::Return(return_stmt) = statement else {
                     continue;
                 };
-                let Some(value) = &return_stmt.value else {
-                    continue;
-                };
-                if matches!(unparen(value).kind, ExprKind::Literal(Literal::Null)) {
+                let is_null = return_stmt.value.as_ref().is_none_or(|value| {
+                    matches!(unparen(value).kind, ExprKind::Literal(Literal::Null))
+                });
+                if is_null
+                    && (return_stmt.value.is_some()
+                        || self.void_methods.last().copied() != Some(true))
+                {
                     sink.report(
                         return_stmt.span,
                         "Returning null from a catch block masks errors",
                     );
                 }
             }
+        }
+    }
+
+    fn exit(
+        &mut self,
+        node: NodeRef<'_>,
+        _context: &FileContext<'_>,
+        _sink: &mut DiagnosticSink<'_>,
+    ) {
+        if matches!(node, NodeRef::Method(_)) {
+            self.void_methods.pop();
         }
     }
 }
@@ -1686,12 +1734,13 @@ impl AstRule for SwallowThreadDeathRule {
             {
                 continue;
             }
-            let body = context
-                .source
-                .text()
-                .get(catch.body.span.range())
-                .unwrap_or_default();
-            if !body.contains("throw") {
+            let mut finder = ThreadDeathRethrow {
+                variable: catch.param_name.as_deref(),
+                rethrown: false,
+            };
+            crate::traverse::walk_block(&catch.body, &mut finder);
+            let _ = context;
+            if !finder.rethrown {
                 sink.report(catch.span, "ThreadDeath should be rethrown when caught");
             }
         }
@@ -2520,7 +2569,7 @@ pub fn exception_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Warning,
                 "ReturnNullFromCatchBlock exception rule.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(ReturnNullFromCatchBlockRule)),
+            || RuleInstanceImpl::Ast(Box::new(ReturnNullFromCatchBlockRule::default())),
         ),
         descriptor(
             RuleMeta::new(

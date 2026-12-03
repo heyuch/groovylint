@@ -55,7 +55,7 @@ What the harvester has to undo, because the tests are Groovy rather than plain t
 
 ```
 2959 cases (1565 expected violations, 1394 expected silence) over 398 rules
-2419 match CodeNarc      397 recorded as known differences      143 for rules out of scope
+2427 match CodeNarc      389 recorded as known differences      143 for rules out of scope
 ```
 
 Of the 382 rules this project registers, 378 have fixtures. The 20 corpus rules without
@@ -66,14 +66,14 @@ Known differences, by cause:
 
 | Cause | Cases | What it means |
 |---|---|---|
-| `missed` | 139 | the rule does not report a case CodeNarc reports |
-| `false-positive` | 142 | the rule reports a case CodeNarc allows |
+| `missed` | 133 | the rule does not report a case CodeNarc reports |
+| `false-positive` | 140 | the rule reports a case CodeNarc allows |
 | `other-line` | 61 | the rule fires, but points at a different line |
 | `ours-parser` | 55 | the snippet uses syntax our parser rejects |
 
 ### December 2026 triage
 
-The triage reduced the ledger from 609 to 397 cases. Two fixes were in the
+The triage reduced the ledger from 609 to 389 cases. Two fixes were in the
 harvester rather than in rules:
 
 - `assertViolations` argument lists were truncated at 600 characters, so a case
@@ -130,6 +130,9 @@ Rules fixed in the same pass:
   argument positions, `@Rule`/`@ClassRule`, constructors and ignored annotations.
 - `SerialVersionUID`, `ToStringReturnsNull`, `UnnecessaryBooleanExpression`:
   field type, implicit/null return and collection-literal edge cases.
+- `ReturnNullFromCatchBlock`, `SwallowThreadDeath`, `UnnecessaryConstructor`,
+  `UnnecessaryGString`: empty returns, rethrow targets, `super()`-only
+  constructors and escaped/interpolated strings.
 
 The remaining `ours-parser` cases are still a parser work list, not a rule work
 list. The largest remaining groups are indentation spacing rules, type-resolution
@@ -169,7 +172,7 @@ count, which is a different discussion from correctness.
 subprocess per case. It prints:
 
 ```
-codenarc fixtures: 2419 match, 397 known differences (55 blocked by our parser), 143 for rules out of scope
+codenarc fixtures: 2427 match, 389 known differences (55 blocked by our parser), 143 for rules out of scope
 ```
 
 ## Fixing a difference
