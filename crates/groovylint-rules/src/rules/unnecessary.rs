@@ -935,7 +935,7 @@ impl AstRule for ConsecutiveStringConcatenationRule {
     fn enter(
         &mut self,
         node: NodeRef<'_>,
-        _context: &FileContext<'_>,
+        context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
         let NodeRef::Expr(expr) = node else {
@@ -949,7 +949,18 @@ impl AstRule for ConsecutiveStringConcatenationRule {
         else {
             return;
         };
-        if string_literal(left).is_none() || string_literal(right).is_none() {
+        if string_literal(left).is_none()
+            || (string_literal(right).is_none() && number_literal(right).is_none())
+        {
+            return;
+        }
+        let left_text = string_literal(left).unwrap_or_default();
+        let right_text = string_literal(right).unwrap_or_default();
+        let multiline = left_text.contains('\n') || right_text.contains('\n');
+        if !multiline
+            && context.source.line_col(left.span.start).line
+                != context.source.line_col(right.span.start).line
+        {
             return;
         }
         sink.report(

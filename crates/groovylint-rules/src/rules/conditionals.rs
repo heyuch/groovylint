@@ -210,7 +210,7 @@ impl AstRule for ConstantAssertExpressionRule {
     ) {
         self.classes.enter(node);
         if let NodeRef::Stmt(Stmt::Assert(assert_stmt)) = node
-            && is_constant(&assert_stmt.condition)
+            && is_constant_condition(&assert_stmt.condition)
         {
             sink.report(
                 assert_stmt.span,

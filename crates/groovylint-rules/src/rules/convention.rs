@@ -10,7 +10,7 @@ use crate::rule::{
     AstRule, Category, DiagnosticSink, FileContext, FileRule, NodeKind, NodeMask, NodeRef, Rule,
     RuleMeta, RuleProperties,
 };
-use crate::rules::util::ClassStack;
+use crate::rules::util::{ClassStack, unparen};
 
 /// Flags source files containing tab characters.
 pub struct NoTabCharacterRule;
@@ -1147,7 +1147,7 @@ pub fn more_descriptors() -> Vec<RuleDescriptor> {
 fn is_negation(expr: &Expr) -> bool {
     use groovylint_syntax::ast::{BinaryOp, UnaryOp};
     matches!(
-        &expr.kind,
+        &unparen(expr).kind,
         ExprKind::Unary {
             op: UnaryOp::Not,
             ..
@@ -1159,11 +1159,33 @@ fn is_negation(expr: &Expr) -> bool {
 }
 
 /// Returns whether an expression compares against `null`.
-fn is_null_comparison(expr: &Expr) -> bool {
-    let ExprKind::Binary { left, right, .. } = &expr.kind else {
+fn is_boolean_comparison(expr: &Expr) -> bool {
+    let ExprKind::Binary { left, right, .. } = &unparen(expr).kind else {
         return false;
     };
-    is_null_literal(left) || is_null_literal(right)
+    is_boolean_literal(left.as_ref()) || is_boolean_literal(right.as_ref())
+}
+
+fn is_boolean_literal(expr: &Expr) -> bool {
+    match &unparen(expr).kind {
+        ExprKind::Literal(Literal::Boolean(_)) => true,
+        ExprKind::Property {
+            receiver,
+            name,
+            safe: false,
+        } => {
+            matches!(&unparen(receiver).kind, ExprKind::Variable(value) if value == "Boolean")
+                && matches!(name.as_str(), "TRUE" | "FALSE")
+        }
+        _ => false,
+    }
+}
+
+fn is_null_comparison(expr: &Expr) -> bool {
+    let ExprKind::Binary { left, right, .. } = &unparen(expr).kind else {
+        return false;
+    };
+    is_null_literal(left.as_ref()) || is_null_literal(right.as_ref())
 }
 
 fn is_null_literal(expr: &Expr) -> bool {
@@ -1197,10 +1219,11 @@ impl AstRule for ConfusingTernaryRule {
         else {
             return;
         };
-        if !is_negation(condition) {
-            return;
-        }
-        if is_null_comparison(condition) {
+        let condition = unparen(condition);
+        if !is_negation(condition)
+            || is_null_comparison(condition)
+            || is_boolean_comparison(condition)
+        {
             return;
         }
         let text = crate::rules::util::expr_text(condition, context.source.text());

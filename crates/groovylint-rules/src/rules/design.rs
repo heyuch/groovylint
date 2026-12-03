@@ -2013,7 +2013,7 @@ impl AstRule for InstanceofRule {
         if self
             .ignore_type_names
             .iter()
-            .any(|pattern| pattern == "*" || pattern.trim_start_matches('*') == simple)
+            .any(|pattern| pattern == "*" || crate::rules::types::wildcard_matches(simple, pattern))
         {
             return;
         }

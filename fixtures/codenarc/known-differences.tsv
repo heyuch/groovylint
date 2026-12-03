@@ -53,11 +53,7 @@ ConfusingMethodName/001.groovy	missed: we do not report this case yet
 ConfusingMethodName/005.groovy	other-line: the rule fires but on a different line
 ConfusingMethodName/006.groovy	missed: we do not report this case yet
 ConfusingMultipleReturns/*	other-line: the rule fires but on a different line
-ConfusingTernary/*	missed: we do not report this case yet
 ConsecutiveLiteralAppends/*	false-positive: we report a case CodeNarc allows
-ConsecutiveStringConcatenation/000.groovy	false-positive: we report a case CodeNarc allows
-ConsecutiveStringConcatenation/002.groovy	missed: we do not report this case yet
-ConstantAssertExpression/*	other-line: the rule fires but on a different line
 CrapMetric/*	missed: we do not report this case yet
 DirectConnectionManagement/*	other-line: the rule fires but on a different line
 DoubleCheckedLocking/*	missed: we do not report this case yet
@@ -148,7 +144,6 @@ Indentation/050.groovy	other-line: the rule fires but on a different line
 Indentation/051.groovy	false-positive: we report a case CodeNarc allows
 Indentation/052.groovy	ours-parser: our parser rejects this syntax
 InsecureRandom/*	missed: we do not report this case yet
-Instanceof/*	false-positive: we report a case CodeNarc allows
 InterfaceName/*	false-positive: we report a case CodeNarc allows
 JUnitLostTest/000.groovy	false-positive: we report a case CodeNarc allows
 JUnitLostTest/006.groovy	missed: we do not report this case yet
