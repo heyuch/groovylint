@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2593 matching CodeNarc
- 223 known differences
+2596 matching CodeNarc
+ 220 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -309,6 +309,10 @@ Phase 2, semantic/type:
 - Clone rules: `CloneWithoutCloneable` reports the clone method, skips
   subclasses of common cloneable JDK types, and `CloneableWithoutClone`
   requires a no-argument `clone()`. Four cases pass.
+- Name pattern rules now apply CodeNarc's precedence order: static, then
+  final, then static-final, then private static-final. A custom regex without
+  an explicit `staticFinalRegex` disables the built-in static-final default.
+  All 3 remaining `FieldName` cases pass.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -320,7 +324,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2593 matching
- 223 known differences
+2596 matching
+ 220 known differences
   55 parser-blocked
 ```

@@ -64,9 +64,6 @@ ExplicitLinkedListInstantiation/*	false-positive: we report a case CodeNarc allo
 ExplicitStackInstantiation/*	false-positive: we report a case CodeNarc allows
 ExplicitTreeSetInstantiation/*	false-positive: we report a case CodeNarc allows
 FactoryMethodName/*	false-positive: we report a case CodeNarc allows
-FieldName/014.groovy	missed: we do not report this case yet
-FieldName/015.groovy	false-positive: we report a case CodeNarc allows
-FieldName/016.groovy	false-positive: we report a case CodeNarc allows
 FileCreateTempFile/*	false-positive: we report a case CodeNarc allows
 FinalClassWithProtectedMember/*	false-positive: we report a case CodeNarc allows
 GStringExpressionWithinString/*	false-positive: we report a case CodeNarc allows
@@ -137,7 +134,8 @@ OptionalCollectionReturnType/*	missed: we do not report this case yet
 PackageName/*	missed: we do not report this case yet
 PackageNameMatchesFilePath/*	false-positive: we report a case CodeNarc allows
 ParameterCount/*	false-positive: we report a case CodeNarc allows
-PropertyName/*	false-positive: we report a case CodeNarc allows
+PropertyName/012.groovy	missed: we do not report this case yet
+PropertyName/018.groovy	false-positive: we report a case CodeNarc allows
 PublicFinalizeMethod/000.groovy	false-positive: we report a case CodeNarc allows
 PublicFinalizeMethod/002.groovy	missed: we do not report this case yet
 PublicMethodsBeforeNonPublicMethods/*	false-positive: we report a case CodeNarc allows

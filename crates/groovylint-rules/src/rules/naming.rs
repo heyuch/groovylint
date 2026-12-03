@@ -146,11 +146,19 @@ impl Rule for NamePatternRule {
             self.target,
             NameTarget::Variable | NameTarget::Property | NameTarget::Field
         ) {
-            self.static_final_pattern = Some(regex_property(
-                properties,
-                "staticFinalRegex",
-                &Pattern::default_upper_snake(),
-            )?);
+            let custom_regex = properties.get("regex").is_some()
+                || properties.get("finalRegex").is_some()
+                || properties.get("staticRegex").is_some();
+            self.static_final_pattern =
+                if custom_regex && properties.get("staticFinalRegex").is_none() {
+                    None
+                } else {
+                    Some(regex_property(
+                        properties,
+                        "staticFinalRegex",
+                        &Pattern::default_upper_snake(),
+                    )?)
+                };
             self.private_static_final_pattern = match properties.get("privateStaticFinalRegex") {
                 None => None,
                 Some(pattern) => Some(compile_anchored(pattern)?),
@@ -176,20 +184,27 @@ impl NamePatternRule {
     }
 
     fn matches(&self, name: &str, is_static: bool, is_final: bool, is_private: bool) -> bool {
-        let selected = match (is_static, is_final) {
-            (true, true) if is_private => self
-                .private_static_final_pattern
-                .as_ref()
-                .or(self.static_final_pattern.as_ref()),
-            (true, true) => self.static_final_pattern.as_ref(),
-            (true, false) => self.static_pattern.as_ref(),
-            (false, true) => self.final_pattern.as_ref(),
-            (false, false) => None,
-        };
-        match selected {
-            Some(pattern) => pattern.is_match(name),
-            None => self.pattern.is_match(name),
+        let mut selected = &self.pattern;
+        if is_static && let Some(pattern) = &self.static_pattern {
+            selected = pattern;
         }
+        if is_final && let Some(pattern) = &self.final_pattern {
+            selected = pattern;
+        }
+        if is_static
+            && is_final
+            && let Some(pattern) = &self.static_final_pattern
+        {
+            selected = pattern;
+        }
+        if is_static
+            && is_final
+            && is_private
+            && let Some(pattern) = &self.private_static_final_pattern
+        {
+            selected = pattern;
+        }
+        selected.is_match(name)
     }
 }
 
