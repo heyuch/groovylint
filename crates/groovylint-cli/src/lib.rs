@@ -22,6 +22,34 @@ use rayon::prelude::*;
 
 use crate::report::{FileReport, Summary, summarize, summary_line, write_json, write_text};
 
+#[derive(Clone, Debug)]
+enum RuleSource {
+    File(PathBuf),
+    DefaultBasic,
+}
+
+#[derive(Clone, Debug)]
+struct NullcheckRequest {
+    mode: groovylint_analysis::nullability::Mode,
+    contracts: Option<PathBuf>,
+    marked_only: bool,
+    initialization_check: bool,
+}
+
+struct AnalysisRequest {
+    paths: Vec<PathBuf>,
+    rules: Option<RuleSource>,
+    arch_config: Option<PathBuf>,
+    nullcheck: Option<NullcheckRequest>,
+    exclude: Vec<String>,
+    format: cli::OutputFormat,
+    threads: Option<usize>,
+    baseline: Option<PathBuf>,
+    show_baselined: bool,
+    keep_empty_reports: bool,
+    changed: changed::ChangedArgs,
+}
+
 /// Parses command-line arguments and runs the requested command.
 pub fn run() -> ExitCode {
     let cli = cli::Cli::parse();
@@ -30,6 +58,102 @@ pub fn run() -> ExitCode {
         Err(error) => {
             eprintln!("error: {error:#}");
             ExitCode::from(2)
+        }
+    }
+}
+
+impl AnalysisRequest {
+    fn from_analyze(args: &cli::AnalyzeArgs) -> Self {
+        Self {
+            paths: args.paths.clone(),
+            rules: args.rules.clone().map(RuleSource::File),
+            arch_config: args.arch_config.clone(),
+            nullcheck: args.nullcheck.then(|| NullcheckRequest {
+                mode: match args.nullcheck_mode {
+                    cli::NullnessModeArg::Conservative => {
+                        groovylint_analysis::nullability::Mode::Conservative
+                    }
+                    cli::NullnessModeArg::Inferred => {
+                        groovylint_analysis::nullability::Mode::Inferred
+                    }
+                    cli::NullnessModeArg::Strict => groovylint_analysis::nullability::Mode::Strict,
+                },
+                contracts: args.contracts.clone(),
+                marked_only: args.marked_only,
+                initialization_check: args.initialization_check,
+            }),
+            exclude: args.exclude.clone(),
+            format: args.format,
+            threads: args.threads,
+            baseline: args.baseline.clone(),
+            show_baselined: args.show_baselined,
+            keep_empty_reports: true,
+            changed: args.changed.clone(),
+        }
+    }
+
+    fn from_check(args: &cli::CheckArgs) -> Self {
+        Self {
+            paths: args.paths.clone(),
+            rules: Some(
+                args.config
+                    .clone()
+                    .map_or(RuleSource::DefaultBasic, RuleSource::File),
+            ),
+            arch_config: None,
+            nullcheck: None,
+            exclude: args.exclude.clone(),
+            format: args.format,
+            threads: args.threads,
+            baseline: args.baseline.clone(),
+            show_baselined: args.show_baselined,
+            keep_empty_reports: true,
+            changed: args.changed.clone(),
+        }
+    }
+
+    fn from_arch(args: &cli::ArchArgs) -> Self {
+        Self {
+            paths: args.paths.clone(),
+            rules: None,
+            arch_config: Some(args.config.clone()),
+            nullcheck: None,
+            exclude: args.exclude.clone(),
+            format: args.format,
+            threads: args.threads,
+            baseline: args.baseline.clone(),
+            show_baselined: args.show_baselined,
+            keep_empty_reports: false,
+            changed: args.changed.clone(),
+        }
+    }
+
+    fn from_nullcheck(args: &cli::NullcheckArgs) -> Self {
+        Self {
+            paths: args.paths.clone(),
+            rules: None,
+            arch_config: None,
+            nullcheck: Some(NullcheckRequest {
+                mode: match args.mode {
+                    cli::NullnessModeArg::Conservative => {
+                        groovylint_analysis::nullability::Mode::Conservative
+                    }
+                    cli::NullnessModeArg::Inferred => {
+                        groovylint_analysis::nullability::Mode::Inferred
+                    }
+                    cli::NullnessModeArg::Strict => groovylint_analysis::nullability::Mode::Strict,
+                },
+                contracts: args.contracts.clone(),
+                marked_only: args.marked_only,
+                initialization_check: args.initialization_check,
+            }),
+            exclude: args.exclude.clone(),
+            format: args.format,
+            threads: args.threads,
+            baseline: args.baseline.clone(),
+            show_baselined: args.show_baselined,
+            keep_empty_reports: true,
+            changed: args.changed.clone(),
         }
     }
 }
@@ -45,22 +169,36 @@ fn try_run(cli: cli::Cli) -> Result<ExitCode> {
 }
 
 fn run_analyze(args: &cli::AnalyzeArgs) -> Result<ExitCode> {
-    let (mut reports, root, filter) = collect_analysis(args)?;
+    run_request(&AnalysisRequest::from_analyze(args))
+}
 
-    let baseline_stats = if let Some(path) = &args.baseline {
-        let baseline = baseline::Baseline::load(path)?;
-        let stats = apply_baseline(&mut reports, &root, &baseline, args.show_baselined);
-        eprintln!(
-            "baseline: {} accepted, {} new, {} stale",
-            stats.matched, stats.new, stats.stale
-        );
-        Some(stats)
-    } else {
-        None
-    };
+fn run_check(args: &cli::CheckArgs) -> Result<ExitCode> {
+    run_request(&AnalysisRequest::from_check(args))
+}
+
+fn run_arch(args: &cli::ArchArgs) -> Result<ExitCode> {
+    run_request(&AnalysisRequest::from_arch(args))
+}
+
+fn run_nullcheck(args: &cli::NullcheckArgs) -> Result<ExitCode> {
+    run_request(&AnalysisRequest::from_nullcheck(args))
+}
+
+fn run_request(request: &AnalysisRequest) -> Result<ExitCode> {
+    let (mut reports, root, filter) = collect_analysis(request)?;
+    if !request.keep_empty_reports {
+        reports.retain(|report| !report.diagnostics.is_empty());
+    }
+
+    let baseline_stats = apply_baseline_option(
+        &mut reports,
+        &root,
+        request.baseline.as_deref(),
+        request.show_baselined,
+    )?;
 
     let summary = summarize(&reports);
-    match args.format {
+    match request.format {
         cli::OutputFormat::Text => {
             write_text(&reports);
             eprintln!("{}{}", summary_line(summary), filter_note(filter.as_ref()));
@@ -74,24 +212,44 @@ fn run_analyze(args: &cli::AnalyzeArgs) -> Result<ExitCode> {
     }
 }
 
-fn collect_analysis(args: &cli::AnalyzeArgs) -> Result<(Vec<FileReport>, PathBuf, Option<String>)> {
-    if args.rules.is_none() && args.arch_config.is_none() && !args.nullcheck {
+fn collect_analysis(
+    request: &AnalysisRequest,
+) -> Result<(Vec<FileReport>, PathBuf, Option<String>)> {
+    if request.rules.is_none() && request.arch_config.is_none() && request.nullcheck.is_none() {
         bail!("analyze requires at least one of --rules, --arch-config, or --nullcheck");
     }
 
     let registry = RuleRegistry::builtin();
-    let engine = args
-        .rules
-        .as_ref()
-        .map(|path| {
+    let (engine, ruleset_label) = match request.rules.as_ref() {
+        Some(RuleSource::File(path)) => {
             let ruleset = config::load(path)?;
             for warning in &ruleset.warnings {
                 eprintln!("warning: {warning}");
             }
-            Ok::<_, anyhow::Error>(Engine::from_codenarc_entries(&registry, &ruleset.entries()))
-        })
-        .transpose()?;
-    let arch = args
+            (
+                Some(Engine::from_codenarc_entries(&registry, &ruleset.entries())),
+                path.display().to_string(),
+            )
+        }
+        Some(RuleSource::DefaultBasic) => (
+            Some(Engine::from_codenarc_entries(
+                &registry,
+                &config::default_basic().entries(),
+            )),
+            "rulesets/basic.xml (CodeNarc 4.0.0)".to_string(),
+        ),
+        None => (None, String::new()),
+    };
+    if let Some(engine) = &engine
+        && !engine.unsupported().is_empty()
+    {
+        eprintln!(
+            "note: {} rule(s) enabled from {ruleset_label}; {} CodeNarc rule(s) are not implemented yet and were skipped",
+            engine.rule_count(),
+            engine.unsupported().len()
+        );
+    }
+    let arch = request
         .arch_config
         .as_ref()
         .map(|path| {
@@ -104,17 +262,13 @@ fn collect_analysis(args: &cli::AnalyzeArgs) -> Result<(Vec<FileReport>, PathBuf
     let arch_plan = arch.as_ref().map(groovylint_arch::FactPlan::from_config);
     let empty_engine = Engine::empty();
     let facts_engine = engine.as_ref().unwrap_or(&empty_engine);
-    let null_mode = match args.nullcheck_mode {
-        cli::NullnessModeArg::Conservative => groovylint_analysis::nullability::Mode::Conservative,
-        cli::NullnessModeArg::Inferred => groovylint_analysis::nullability::Mode::Inferred,
-        cli::NullnessModeArg::Strict => groovylint_analysis::nullability::Mode::Strict,
-    };
+    let null = request.nullcheck.as_ref();
     let null_options = groovylint_analysis::nullcheck::Options {
-        initialization_check: args.initialization_check,
+        initialization_check: null.is_some_and(|null| null.initialization_check),
     };
 
-    let root = project_root(&args.paths);
-    let (files, filter) = select_files(&args.paths, &args.changed, &args.exclude)?;
+    let root = project_root(&request.paths);
+    let (files, filter) = select_files(&request.paths, &request.changed, &request.exclude)?;
     let files: Vec<PathBuf> = files
         .into_iter()
         .map(|path| fs::canonicalize(&path).unwrap_or(path))
@@ -123,7 +277,7 @@ fn collect_analysis(args: &cli::AnalyzeArgs) -> Result<(Vec<FileReport>, PathBuf
         return Ok((Vec::new(), root, filter));
     }
 
-    let threads = args
+    let threads = request
         .threads
         .unwrap_or_else(|| available_parallelism().map_or(1, std::num::NonZeroUsize::get));
     if threads == 0 {
@@ -143,11 +297,14 @@ fn collect_analysis(args: &cli::AnalyzeArgs) -> Result<(Vec<FileReport>, PathBuf
                     engine.as_ref(),
                     facts_engine,
                     arch_plan,
-                    args.nullcheck,
-                    null_mode,
-                    args.contracts.as_deref(),
+                    null.is_some(),
+                    null.map_or(
+                        groovylint_analysis::nullability::Mode::Conservative,
+                        |null| null.mode,
+                    ),
+                    null.and_then(|null| null.contracts.as_deref()),
                     null_options,
-                    args.marked_only,
+                    null.is_some_and(|null| null.marked_only),
                     &root,
                 )
             })
@@ -435,7 +592,8 @@ fn run_baseline(args: &cli::BaselineArgs) -> Result<ExitCode> {
                     args.file.display()
                 );
             }
-            let (reports, root, _) = collect_analysis(&args.analysis)?;
+            let (reports, root, _) =
+                collect_analysis(&AnalysisRequest::from_analyze(&args.analysis))?;
             let current = baseline_from_reports(&reports, &root);
             current.save(&args.file)?;
             eprintln!("baseline: wrote {} occurrence(s)", current.len());
@@ -443,7 +601,8 @@ fn run_baseline(args: &cli::BaselineArgs) -> Result<ExitCode> {
         }
         cli::BaselineCommand::Update(args) => {
             let base = baseline::Baseline::load(&args.file)?;
-            let (reports, root, _) = collect_analysis(&args.analysis)?;
+            let (reports, root, _) =
+                collect_analysis(&AnalysisRequest::from_analyze(&args.analysis))?;
             let current = baseline_from_reports(&reports, &root);
             baseline::Baseline::verify_not_grown(&base, &current)
                 .context("baseline update refuses to add debt")?;
@@ -509,164 +668,6 @@ fn baseline_from_reports(reports: &[FileReport], root: &Path) -> baseline::Basel
     baseline
 }
 
-fn run_check(args: &cli::CheckArgs) -> Result<ExitCode> {
-    let registry = RuleRegistry::builtin();
-    let (ruleset, ruleset_label) = if let Some(path) = &args.config {
-        (config::load(path)?, path.display().to_string())
-    } else {
-        (
-            config::default_basic(),
-            "rulesets/basic.xml (CodeNarc 4.0.0)".to_string(),
-        )
-    };
-
-    for warning in &ruleset.warnings {
-        eprintln!("warning: {warning}");
-    }
-
-    let entries = ruleset.entries();
-    let engine = Engine::from_codenarc_entries(&registry, &entries);
-    if !engine.unsupported().is_empty() {
-        eprintln!(
-            "note: {} rule(s) enabled from {ruleset_label}; {} CodeNarc rule(s) are not implemented yet and were skipped",
-            engine.rule_count(),
-            engine.unsupported().len()
-        );
-    }
-
-    let (files, filter) = select_files(&args.paths, &args.changed, &args.exclude)?;
-    if files.is_empty() {
-        return Ok(ExitCode::SUCCESS);
-    }
-
-    let threads = args
-        .threads
-        .unwrap_or_else(|| available_parallelism().map_or(1, std::num::NonZeroUsize::get));
-    if threads == 0 {
-        bail!("--threads must be greater than zero");
-    }
-
-    let pool = ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .build()
-        .context("failed to create worker thread pool")?;
-
-    let mut reports = pool.install(|| {
-        files
-            .par_iter()
-            .map(|path| analyze_file(&engine, path))
-            .collect::<Result<Vec<_>>>()
-    })?;
-    let root = project_root(&args.paths);
-    let baseline_stats = apply_baseline_option(
-        &mut reports,
-        &root,
-        args.baseline.as_deref(),
-        args.show_baselined,
-    )?;
-
-    let summary = summarize(&reports);
-    match args.format {
-        cli::OutputFormat::Text => {
-            write_text(&reports);
-            eprintln!("{}{}", summary_line(summary), filter_note(filter.as_ref()));
-        }
-        cli::OutputFormat::Json => {
-            print!("{}", write_json(&reports, summary)?);
-        }
-    }
-
-    if run_failed(summary, baseline_stats) {
-        Ok(ExitCode::from(1))
-    } else {
-        Ok(ExitCode::SUCCESS)
-    }
-}
-
-fn run_arch(args: &cli::ArchArgs) -> Result<ExitCode> {
-    let text = fs::read_to_string(&args.config)
-        .with_context(|| format!("failed to read {}", args.config.display()))?;
-    let config = groovylint_arch::parse(&text)
-        .map_err(|error| anyhow::anyhow!("{}: {error}", args.config.display()))?;
-    let (files, filter) = select_files(&args.paths, &args.changed, &args.exclude)?;
-    let files: Vec<PathBuf> = files
-        .into_iter()
-        .filter(|path| is_arch_source(path))
-        .map(|path| fs::canonicalize(&path).unwrap_or(path))
-        .collect();
-    if files.is_empty() {
-        return Ok(ExitCode::SUCCESS);
-    }
-    let plan = groovylint_arch::FactPlan::from_config(&config);
-    let engine = Engine::empty();
-    let root = project_root(&args.paths);
-    let threads = args
-        .threads
-        .unwrap_or_else(|| available_parallelism().map_or(1, std::num::NonZeroUsize::get));
-    if threads == 0 {
-        bail!("--threads must be greater than zero");
-    }
-    let pool = ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .build()
-        .context("failed to create worker thread pool")?;
-    let facts = pool.install(|| {
-        files
-            .par_iter()
-            .map(|path| {
-                let source = SourceFile::new(path.clone(), fs::read_to_string(path)?);
-                let parsed = parse(source.text())
-                    .map_err(|error| anyhow::anyhow!("{}: {}", path.display(), error.message))?;
-                let module = groovylint_arch::module_for(path, &root);
-                let analysis = engine.lint_with_facts(&source, &parsed, &module, plan);
-                Ok(analysis.facts.expect("facts requested"))
-            })
-            .collect::<Result<Vec<_>>>()
-    })?;
-    let project = groovylint_arch::Project::new(&root, facts);
-    let findings = groovylint_arch::check(&config, &project);
-    let mut by_path: std::collections::BTreeMap<PathBuf, Vec<Diagnostic>> =
-        std::collections::BTreeMap::new();
-    for finding in findings {
-        let severity = finding.severity;
-        let mut diagnostic = Diagnostic::new(finding.rule, severity, finding.message, finding.span)
-            .with_kind("arch");
-        if let Some(help) = finding.help {
-            diagnostic = diagnostic.with_help(help);
-        }
-        by_path.entry(finding.path).or_default().push(diagnostic);
-    }
-    let mut reports: Vec<FileReport> = by_path
-        .into_iter()
-        .map(|(path, diagnostics)| {
-            let text = fs::read_to_string(&path).unwrap_or_default();
-            FileReport {
-                source: SourceFile::new(path, text),
-                diagnostics,
-            }
-        })
-        .collect();
-    let baseline_stats = apply_baseline_option(
-        &mut reports,
-        &root,
-        args.baseline.as_deref(),
-        args.show_baselined,
-    )?;
-    let summary = summarize(&reports);
-    match args.format {
-        cli::OutputFormat::Text => {
-            write_text(&reports);
-            eprintln!("{}{}", summary_line(summary), filter_note(filter.as_ref()));
-        }
-        cli::OutputFormat::Json => print!("{}", write_json(&reports, summary)?),
-    }
-    if run_failed(summary, baseline_stats) {
-        Ok(ExitCode::from(1))
-    } else {
-        Ok(ExitCode::SUCCESS)
-    }
-}
-
 fn is_arch_source(path: &Path) -> bool {
     !path
         .file_name()
@@ -686,69 +687,6 @@ fn project_root(paths: &[PathBuf]) -> PathBuf {
     fs::canonicalize(&root).unwrap_or(root)
 }
 
-fn run_nullcheck(args: &cli::NullcheckArgs) -> Result<ExitCode> {
-    let (files, filter) = select_files(&args.paths, &args.changed, &args.exclude)?;
-    if files.is_empty() {
-        return Ok(ExitCode::SUCCESS);
-    }
-
-    let threads = args
-        .threads
-        .unwrap_or_else(|| available_parallelism().map_or(1, std::num::NonZeroUsize::get));
-    if threads == 0 {
-        bail!("--threads must be greater than zero");
-    }
-    let pool = ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .build()
-        .context("failed to create worker thread pool")?;
-    let mode = match args.mode {
-        cli::NullnessModeArg::Conservative => groovylint_analysis::nullability::Mode::Conservative,
-        cli::NullnessModeArg::Inferred => groovylint_analysis::nullability::Mode::Inferred,
-        cli::NullnessModeArg::Strict => groovylint_analysis::nullability::Mode::Strict,
-    };
-    let options = groovylint_analysis::nullcheck::Options {
-        initialization_check: args.initialization_check,
-    };
-    let mut reports = pool.install(|| {
-        files
-            .par_iter()
-            .map(|path| {
-                analyze_nullness_file(
-                    path,
-                    mode,
-                    args.contracts.as_deref(),
-                    options,
-                    args.marked_only,
-                )
-            })
-            .collect::<Result<Vec<_>>>()
-    })?;
-    let root = project_root(&args.paths);
-    let baseline_stats = apply_baseline_option(
-        &mut reports,
-        &root,
-        args.baseline.as_deref(),
-        args.show_baselined,
-    )?;
-
-    let summary = summarize(&reports);
-    match args.format {
-        cli::OutputFormat::Text => {
-            write_text(&reports);
-            eprintln!("{}{}", summary_line(summary), filter_note(filter.as_ref()));
-        }
-        cli::OutputFormat::Json => print!("{}", write_json(&reports, summary)?),
-    }
-    if run_failed(summary, baseline_stats) {
-        Ok(ExitCode::from(1))
-    } else {
-        Ok(ExitCode::SUCCESS)
-    }
-}
-
-/// Collects the files to analyze and, when a filter was requested, the summary
-/// note that says how many files were checked out of how many.
 fn select_files(
     paths: &[PathBuf],
     changed: &changed::ChangedArgs,
@@ -803,91 +741,6 @@ fn filter_note(filter: Option<&String>) -> String {
     }
 }
 
-fn package_defaults(path: &Path) -> groovylint_analysis::nullability::Defaults {
-    let Some(directory) = path.parent() else {
-        return groovylint_analysis::nullability::Defaults::default();
-    };
-    let info = directory.join("package-info.java");
-    let Ok(text) = fs::read_to_string(info) else {
-        return groovylint_analysis::nullability::Defaults::default();
-    };
-    if text.contains("NullMarked") {
-        return groovylint_analysis::nullability::Defaults::marked();
-    }
-    groovylint_analysis::nullability::Defaults {
-        params_nonnull: text.contains("ParametersAreNonnullByDefault")
-            || text.contains("NonNullApi"),
-        returns_nonnull: text.contains("ReturnValuesAreNonnullByDefault")
-            || text.contains("NonNullApi"),
-        fields_nonnull: false,
-    }
-}
-
-fn analyze_nullness_file(
-    path: &Path,
-    mode: groovylint_analysis::nullability::Mode,
-    contracts_path: Option<&Path>,
-    options: groovylint_analysis::nullcheck::Options,
-    marked_only: bool,
-) -> Result<FileReport> {
-    let text =
-        fs::read_to_string(path).with_context(|| format!("failed to read {}", path.display()))?;
-    let source = SourceFile::new(path.to_path_buf(), text);
-    let diagnostics = match parse(source.text()) {
-        Ok(parsed) => {
-            let defaults = package_defaults(path);
-            if marked_only && !is_marked(&parsed.script, defaults) {
-                return Ok(FileReport {
-                    source,
-                    diagnostics: Vec::new(),
-                });
-            }
-            let contracts = groovylint_analysis::contracts::registry_with_defaults(
-                &parsed.script,
-                contracts_path,
-                defaults,
-            )
-            .map_err(anyhow::Error::msg)?;
-            groovylint_analysis::nullcheck::analyze_with_options(
-                &parsed.script,
-                mode,
-                contracts,
-                defaults,
-                options,
-            )
-            .into_iter()
-            .map(|finding| {
-                let severity = if finding.code.starts_with("Possible") {
-                    Severity::Warning
-                } else {
-                    Severity::Error
-                };
-                Diagnostic::new(finding.code, severity, finding.message, finding.span)
-            })
-            .collect()
-        }
-        Err(error) => vec![
-            Diagnostic::new(
-                "ParseError",
-                Severity::Error,
-                format!("failed to parse Groovy source: {}", error.message),
-                error.span,
-            )
-            .with_help(
-                "The parser currently supports a subset of Groovy; report this file if it is valid Groovy.",
-            ),
-        ],
-    };
-    Ok(FileReport {
-        source,
-        diagnostics,
-    })
-}
-
-/// Returns whether the script opts into nullness checking.
-///
-/// A script is marked when a class carries `@NullMarked`/`@NonNullApi`, or when
-/// its package does through `package-info.java`.
 fn is_marked(
     script: &groovylint_syntax::ast::Script,
     defaults: groovylint_analysis::nullability::Defaults,
@@ -906,28 +759,22 @@ fn is_marked(
     })
 }
 
-fn analyze_file(engine: &Engine, path: &Path) -> Result<FileReport> {
-    let text =
-        fs::read_to_string(path).with_context(|| format!("failed to read {}", path.display()))?;
-    let source = SourceFile::new(path.to_path_buf(), text);
-
-    let diagnostics = match parse(source.text()) {
-        Ok(parsed) => engine.lint(&source, &parsed),
-        Err(error) => vec![
-            Diagnostic::new(
-                "ParseError",
-                Severity::Error,
-                format!("failed to parse Groovy source: {}", error.message),
-                error.span,
-            )
-            .with_help(
-                "The parser currently supports a subset of Groovy; report this file if it is valid Groovy.",
-            ),
-        ],
+fn package_defaults(path: &Path) -> groovylint_analysis::nullability::Defaults {
+    let Some(directory) = path.parent() else {
+        return groovylint_analysis::nullability::Defaults::default();
     };
-
-    Ok(FileReport {
-        source,
-        diagnostics,
-    })
+    let info = directory.join("package-info.java");
+    let Ok(text) = fs::read_to_string(info) else {
+        return groovylint_analysis::nullability::Defaults::default();
+    };
+    if text.contains("NullMarked") {
+        return groovylint_analysis::nullability::Defaults::marked();
+    }
+    groovylint_analysis::nullability::Defaults {
+        params_nonnull: text.contains("ParametersAreNonnullByDefault")
+            || text.contains("NonNullApi"),
+        returns_nonnull: text.contains("ReturnValuesAreNonnullByDefault")
+            || text.contains("NonNullApi"),
+        fields_nonnull: false,
+    }
 }

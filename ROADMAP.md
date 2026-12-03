@@ -331,16 +331,15 @@ Baseline tasks:
 
 Unified-run tasks:
 
-- [ ] Add an internal `AnalysisRequest` selecting rules, arch, nullness,
-  baseline, paths, changed-files mode, format, and threads. The current code uses
-  `AnalyzeArgs` plus `collect_analysis`.
+- [x] Add an internal `AnalysisRequest` selecting rules, arch, nullness,
+  baseline, paths, changed-files mode, format, and threads.
 - [x] Add `groovylint analyze`; require explicit analyzer selection rather than
   silently enabling the basic ruleset.
 - [x] Make discovery, file read, and parse happen once per file; reuse the parsed
   AST for rules/facts and nullness.
 - [x] Keep rules + `FileFacts` on the existing fused traversal; build the project
   index once after all files.
-- [ ] Reimplement `check`, `arch`, and `nullcheck` as compatibility wrappers over
+- [x] Reimplement `check`, `arch`, and `nullcheck` as compatibility wrappers over
   the same pipeline.
 - [x] Merge diagnostics from all analyzers, apply baseline once, sort
   deterministically, and emit one report and exit code.

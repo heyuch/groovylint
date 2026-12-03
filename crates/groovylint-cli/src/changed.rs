@@ -13,7 +13,7 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 
 /// Arguments that restrict the analyzed file set to what a branch changed.
-#[derive(Debug, Default, Args)]
+#[derive(Clone, Debug, Default, Args)]
 #[allow(clippy::struct_field_names)]
 pub struct ChangedArgs {
     /// File containing a newline-separated list of paths to analyze (`-` reads stdin).
