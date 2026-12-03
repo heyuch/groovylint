@@ -1,0 +1,49 @@
+version = 1
+
+[targets]
+api         = { type = "module", name = "*-api" }
+application = { type = "module", name = "*-application" }
+domain      = { type = "module", name = "*-domain" }
+infra       = { type = "module", name = "*-infra" }
+shared      = { type = "module", name = "*-shared-models" }
+
+[[structure.group]]
+id      = "biz"
+match   = { type = "module", path = "*" }
+require = { roles = ["domain"] }
+because = "a business root has api/application/domain/infra/shared children"
+
+  [[structure.group.role]]
+  id       = "api"
+  target   = "api"
+  required = true
+  max      = 1
+  depends  = ["self.application", "self.shared", "peer.shared"]
+
+  [[structure.group.role]]
+  id       = "application"
+  target   = "application"
+  required = true
+  max      = 1
+  depends  = ["self.domain", "self.infra", "self.shared", "peer.shared"]
+
+  [[structure.group.role]]
+  id       = "domain"
+  target   = "domain"
+  required = true
+  max      = 1
+  depends  = ["self.shared"]
+
+  [[structure.group.role]]
+  id       = "infra"
+  target   = "infra"
+  required = true
+  max      = 1
+  depends  = ["self.domain", "self.shared", "peer.shared"]
+
+  [[structure.group.role]]
+  id       = "shared"
+  target   = "shared"
+  required = true
+  max      = 1
+  depends  = []

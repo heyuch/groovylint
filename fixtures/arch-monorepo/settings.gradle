@@ -1,0 +1,13 @@
+rootProject.name = 'arch-monorepo'
+
+include 'policy:policy-api'
+include 'policy:policy-application'
+include 'policy:policy-domain'
+include 'policy:policy-infra'
+include 'policy:policy-shared-models'
+
+include 'claim:claim-api'
+include 'claim:claim-application'
+include 'claim:claim-domain'
+include 'claim:claim-infra'
+include 'claim:claim-shared-models'

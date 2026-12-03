@@ -114,6 +114,11 @@ fn run_arch(args: &cli::ArchArgs) -> Result<ExitCode> {
     let config = groovylint_arch::parse(&text)
         .map_err(|error| anyhow::anyhow!("{}: {error}", args.config.display()))?;
     let (files, filter) = select_files(&args.paths, &args.changed, &args.exclude)?;
+    let files: Vec<PathBuf> = files
+        .into_iter()
+        .filter(|path| is_arch_source(path))
+        .map(|path| fs::canonicalize(&path).unwrap_or(path))
+        .collect();
     if files.is_empty() {
         return Ok(ExitCode::SUCCESS);
     }
@@ -178,6 +183,13 @@ fn run_arch(args: &cli::ArchArgs) -> Result<ExitCode> {
     } else {
         Ok(ExitCode::SUCCESS)
     }
+}
+
+fn is_arch_source(path: &Path) -> bool {
+    !path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| matches!(name, "build.gradle" | "settings.gradle"))
 }
 
 fn project_root(paths: &[PathBuf]) -> PathBuf {

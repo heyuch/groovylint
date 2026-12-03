@@ -1,0 +1,5 @@
+// A small, dependency-free Gradle fixture. It is not published; it exists so the
+// architecture command sees a real Gradle module tree rather than a synthetic one.
+subprojects {
+    apply plugin: 'groovy'
+}
