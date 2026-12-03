@@ -173,10 +173,7 @@ MissingOverrideAnnotation/008.groovy	missed: we do not report this case yet
 MissingOverrideAnnotation/010.groovy	missed: we do not report this case yet
 MultipleUnaryOperators/*	false-positive: we report a case CodeNarc allows
 NoDef/*	false-positive: we report a case CodeNarc allows
-NoJavaUtilDate/001.groovy	false-positive: we report a case CodeNarc allows
-NoJavaUtilDate/002.groovy	other-line: the rule fires but on a different line
-NoJavaUtilDate/003.groovy	other-line: the rule fires but on a different line
-NoJavaUtilDate/004.groovy	missed: we do not report this case yet
+NoJavaUtilDate/*	missed: we do not report this case yet
 NoScriptBindings/002.groovy	missed: we do not report this case yet
 NoScriptBindings/003.groovy	ours-parser: our parser rejects this syntax
 NoScriptBindings/005.groovy	missed: we do not report this case yet

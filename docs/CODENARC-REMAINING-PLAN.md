@@ -8,8 +8,8 @@ because most of the remaining rules share the same underlying gap.
 
 ```text
 2959 corpus cases
-2520 matching CodeNarc
- 296 known differences
+2523 matching CodeNarc
+ 293 known differences
   55 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -248,6 +248,10 @@ Phase 2, semantic/type:
   check now strips the closing bracket before looking for `,`, fixing four
   false positives. Two cases remain because annotation arguments and named
   method arguments are not represented as `List`/`Map` AST nodes.
+- Phase 2 first practical type slice: `NoJavaUtilDate` now resolves imports and
+  simple `Date`/`new Date` uses, skips method parameters, and detects
+  `Date.parse` / `Date.UTC`. Three cases pass; the import-shadowing case still
+  needs a fuller type resolver.
 - `TrailingComma` was attempted: comma detection was adjusted experimentally,
   but the false positives did not move and the change was reverted. It remains
   a documented failure: the rule needs container/parent context that the AST
@@ -259,7 +263,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2520 matching
- 296 known differences
+2523 matching
+ 293 known differences
   55 parser-blocked
 ```

@@ -1068,6 +1068,99 @@ fn equality_subject(expr: &Expr, source: &str) -> Option<String> {
     Some(crate::rules::util::expr_text(left, source))
 }
 
+/// Flags uses of `java.util.Date`.
+pub struct NoJavaUtilDateRule;
+
+impl Rule for NoJavaUtilDateRule {}
+
+#[allow(clippy::items_after_statements)]
+impl FileRule for NoJavaUtilDateRule {
+    fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
+        let shadowed = context.script.imports.iter().any(|import| {
+            import.path.ends_with(".Date")
+                && import.path != "java.util.Date"
+                && import.alias.as_deref().is_none_or(|alias| alias == "Date")
+        });
+        let is_date = |name: Option<&str>| {
+            name.is_some_and(|name| {
+                let name = name.rsplit('.').next().unwrap_or(name);
+                (name == "Date" && !shadowed) || name == "java.util.Date"
+            })
+        };
+        struct Visitor<'a, 'b> {
+            sink: &'a mut DiagnosticSink<'b>,
+            shadowed: bool,
+        }
+        impl Visitor<'_, '_> {
+            fn is_date(&self, name: Option<&str>) -> bool {
+                name.is_some_and(|name| {
+                    let simple = name.rsplit('.').next().unwrap_or(name);
+                    (simple == "Date" && !self.shadowed) || simple == "java.util.Date"
+                })
+            }
+            fn report_var(
+                &mut self,
+                name: &str,
+                type_name: Option<&str>,
+                init: Option<&Expr>,
+                span: groovylint_core::Span,
+            ) {
+                let init_date = init.is_some_and(|init| {
+                    matches!(&unparen(init).kind, ExprKind::New { type_name, .. } if self.is_date(Some(type_name)))
+                });
+                if self.is_date(type_name) || init_date {
+                    self.sink.report(
+                        span,
+                        format!("The variable {name} is of type java.util.Date. Prefer using BigDecimal."),
+                    );
+                }
+            }
+        }
+        impl crate::traverse::AstVisitor for Visitor<'_, '_> {
+            fn enter(&mut self, node: NodeRef<'_>) {
+                match node {
+                    NodeRef::Stmt(Stmt::VarDecl(decl)) => {
+                        self.report_var(
+                            &decl.name,
+                            decl.type_name.as_deref(),
+                            decl.init.as_ref(),
+                            decl.span,
+                        );
+                    }
+                    NodeRef::Field(field) => {
+                        self.report_var(
+                            &field.name,
+                            field.type_name.as_deref(),
+                            field.init.as_ref(),
+                            field.span,
+                        );
+                    }
+                    NodeRef::Expr(expr) => {
+                        if let ExprKind::Call {
+                            receiver: Some(receiver),
+                            name,
+                            ..
+                        } = &expr.kind
+                            && (name == "parse" || name == "UTC")
+                            && matches!(&unparen(receiver).kind, ExprKind::Variable(name) if self.is_date(Some(name)))
+                        {
+                            self.sink.report(
+                                expr.span,
+                                "java.util.Date usage. Prefer using BigDecimal.",
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            fn exit(&mut self, _node: NodeRef<'_>) {}
+        }
+        let _ = is_date;
+        let mut visitor = Visitor { sink, shadowed };
+        crate::traverse::walk_script(context.script, &mut visitor);
+    }
+}
+
 /// Descriptors for the remaining convention rules.
 #[must_use]
 pub fn more_descriptors() -> Vec<RuleDescriptor> {
@@ -1116,13 +1209,7 @@ pub fn more_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Warning,
                 "Checks for java.util.Date usage.",
             ),
-            || {
-                RuleInstanceImpl::Ast(Box::new(FloatingPointTypeRule {
-                    type_names: &["Date", "java.util.Date"],
-                    short_name: "java.util.Date",
-                    classes: ClassStack::default(),
-                }))
-            },
+            || RuleInstanceImpl::File(Box::new(NoJavaUtilDateRule)),
         ),
         descriptor(
             RuleMeta::new(
