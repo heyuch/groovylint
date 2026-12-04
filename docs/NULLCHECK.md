@@ -21,7 +21,8 @@ The central decision is:
 
 ## 0. Implementation status
 
-Current implementation in `groovylint-analysis`:
+Current implementation in `groovylint-analysis`, on top of the shared CFG in
+`groovylint-semantics`:
 
 - AST-to-CFG lowering for methods, branches, loops, switch, try/finally, and
   closures;

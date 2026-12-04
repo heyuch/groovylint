@@ -501,13 +501,16 @@ contract are validated.
 | --- | --- | --- |
 | `groovylint-core` | spans, source, diagnostics, line maps | syntax, rules |
 | `groovylint-syntax` | lexer, tokens, AST, parser | rules, CLI |
-| `groovylint-analysis` | scopes, facts, types, CFG, data-flow | rules, config, CLI |
+| `groovylint-semantics` | per-file facts, CFG (analysis-agnostic, no AST borrow) | arch model, rules, config, CLI |
+| `groovylint-analysis` | types, nullness contracts and data-flow | rules, config, CLI |
+| `groovylint-arch` | architecture DSL, project index, dependency graph | rules, config, CLI |
 | `groovylint-config` | config model, CodeNarc XML, benchmark options | parser |
 | `groovylint-rules` | rule model, dispatch, registry, engine | CLI rendering |
 | `groovylint-cli` | discovery, scheduling, reporters, exit codes | rule internals |
 
-The key dependency direction remains: **syntax → analysis → rules → CLI**.
-Analysis must not depend on rule configuration or rendering.
+The key dependency direction remains: **syntax → semantics → {analysis, arch} → rules → CLI**.
+Semantics, analysis and arch must not depend on rule configuration or rendering;
+rules and arch must not depend on each other.
 
 ## 10. Decisions and remaining questions
 

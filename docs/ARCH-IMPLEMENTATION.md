@@ -111,7 +111,7 @@ no rule needs them. Class declarations/packages are kept for target matching and
 diagnostics. `Engine::lint` does not collect facts at all;
 `Engine::lint_with_facts` takes a `FactPlan` and returns `FileAnalysis`.
 
-[`facts.rs`](../crates/groovylint-arch/src/facts.rs) extracts:
+[`facts.rs`](../crates/groovylint-semantics/src/facts.rs) extracts:
 
 - package and imports;
 - class-like declarations: FQN, kind, abstract, nested, annotations,

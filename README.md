@@ -152,7 +152,9 @@ rationale and the conformance plan.
 crates/
   groovylint-core/       spans, source files, diagnostics
   groovylint-syntax/     lexer, AST, parser
-  groovylint-analysis/   CFG/data-flow/type foundation (placeholder)
+  groovylint-semantics/  per-file facts and control-flow graphs (shared)
+  groovylint-analysis/   nullness analysis, contracts, type foundation
+  groovylint-arch/       architecture DSL, project graph, arch rules
   groovylint-config/     CodeNarc XML ruleset loading
   groovylint-rules/      rule contracts, registry, traversal, engine, rules
   groovylint-cli/        binary, discovery, parallel fan-out, reporters
@@ -191,6 +193,7 @@ cargo doc-all
 
 ## Documentation
 
+- [Next steps / handoff queue](docs/NEXT-STEPS.md)
 - [Architecture and open questions](docs/ARCHITECTURE.md)
 - [CodeNarc compatibility notes](docs/COMPATIBILITY.md)
 - [Roadmap](ROADMAP.md)
