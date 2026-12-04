@@ -359,6 +359,7 @@ dependencies = [
  "groovylint-config",
  "groovylint-core",
  "groovylint-rules",
+ "groovylint-semantics",
  "groovylint-syntax",
  "ignore",
  "rayon",
@@ -372,6 +373,7 @@ name = "groovylint-analysis"
 version = "0.1.0"
 dependencies = [
  "groovylint-core",
+ "groovylint-semantics",
  "groovylint-syntax",
  "serde",
  "tempfile",
@@ -383,6 +385,7 @@ name = "groovylint-arch"
 version = "0.1.0"
 dependencies = [
  "groovylint-core",
+ "groovylint-semantics",
  "groovylint-syntax",
  "regex",
  "tempfile",
@@ -405,10 +408,18 @@ name = "groovylint-rules"
 version = "0.1.0"
 dependencies = [
  "fancy-regex",
- "groovylint-arch",
  "groovylint-core",
+ "groovylint-semantics",
  "groovylint-syntax",
  "regex",
+]
+
+[[package]]
+name = "groovylint-semantics"
+version = "0.1.0"
+dependencies = [
+ "groovylint-core",
+ "groovylint-syntax",
 ]
 
 [[package]]

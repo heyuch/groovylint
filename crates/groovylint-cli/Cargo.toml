@@ -25,6 +25,7 @@ groovylint-arch = { path = "../groovylint-arch" }
 groovylint-config = { path = "../groovylint-config" }
 groovylint-core = { path = "../groovylint-core" }
 groovylint-rules = { path = "../groovylint-rules" }
+groovylint-semantics = { path = "../groovylint-semantics" }
 groovylint-syntax = { path = "../groovylint-syntax" }
 ignore.workspace = true
 rayon.workspace = true

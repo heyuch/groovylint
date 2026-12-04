@@ -7,6 +7,7 @@ members = [
     "crates/groovylint-config",
     "crates/groovylint-core",
     "crates/groovylint-rules",
+    "crates/groovylint-semantics",
     "crates/groovylint-syntax",
 ]
 default-members = ["crates/groovylint-cli"]

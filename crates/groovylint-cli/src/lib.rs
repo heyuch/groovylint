@@ -259,7 +259,7 @@ fn collect_analysis(
                 .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))
         })
         .transpose()?;
-    let arch_plan = arch.as_ref().map(groovylint_arch::FactPlan::from_config);
+    let arch_plan = arch.as_ref().map(groovylint_arch::fact_plan);
     let empty_engine = Engine::empty();
     let facts_engine = engine.as_ref().unwrap_or(&empty_engine);
     let null = request.nullcheck.as_ref();
@@ -446,7 +446,7 @@ fn relative_path(path: &Path, root: &Path) -> String {
 struct UnifiedFileOutcome {
     source: SourceFile,
     diagnostics: Vec<Diagnostic>,
-    facts: Option<groovylint_arch::FileFacts>,
+    facts: Option<groovylint_semantics::FileFacts>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -454,7 +454,7 @@ fn analyze_unified_file(
     path: &Path,
     engine: Option<&Engine>,
     facts_engine: &Engine,
-    arch_plan: Option<groovylint_arch::FactPlan>,
+    arch_plan: Option<groovylint_semantics::FactPlan>,
     null_enabled: bool,
     null_mode: groovylint_analysis::nullability::Mode,
     contracts_path: Option<&Path>,
@@ -484,7 +484,7 @@ fn analyze_unified_file(
         let analysis = facts_engine.lint_with_facts(
             &source,
             &parsed,
-            &groovylint_arch::module_for(path, root),
+            &groovylint_semantics::module_for(path, root),
             plan,
         );
         if engine.is_some() {

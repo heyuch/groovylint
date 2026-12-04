@@ -7,7 +7,7 @@
 
 #![doc(html_root_url = "https://docs.rs/groovylint-analysis")]
 
-pub mod cfg;
+pub use groovylint_semantics::cfg;
 pub mod contracts;
 pub mod dataflow;
 pub mod nullability;

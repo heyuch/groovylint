@@ -345,7 +345,7 @@ notDependOn = ["domain-module"]
 "#,
     )
     .expect("config");
-    let plan = groovylint_arch::FactPlan::from_config(&config);
+    let plan = groovylint_arch::fact_plan(&config);
     assert!(plan.contains(groovylint_arch::FactPlan::CLASSES));
     assert!(plan.contains(groovylint_arch::FactPlan::IMPORTS));
     assert!(plan.contains(groovylint_arch::FactPlan::TYPE_REFS));

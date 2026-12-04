@@ -1,6 +1,6 @@
-use groovylint_arch::{FactPlan, ReferenceKind};
 use groovylint_core::SourceFile;
 use groovylint_rules::Engine;
+use groovylint_semantics::{FactPlan, ReferenceKind};
 use groovylint_syntax::parser::parse;
 
 #[test]

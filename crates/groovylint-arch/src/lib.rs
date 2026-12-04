@@ -23,15 +23,18 @@
 
 mod error;
 mod eval;
-mod facts;
 mod model;
 mod parse;
+mod plan;
 mod project;
 mod structure;
 
 pub use error::{ParseError, Result};
 pub use eval::{ArchFinding, check};
-pub use facts::{
+// Facts are shared infrastructure; re-exported here so callers keep one import
+// path for "everything the architecture engine produces and consumes".
+pub use groovylint_semantics::facts;
+pub use groovylint_semantics::facts::{
     ClassFact, FactCollector, FactPlan, FieldFact, FileFacts, ImportFact, MethodFact,
     ReferenceKind, collect, module_for,
 };
@@ -43,4 +46,5 @@ pub use model::{
     Target, TargetRef, TargetType, TypeValue, Visibility,
 };
 pub use parse::parse;
+pub use plan::fact_plan;
 pub use project::Project;

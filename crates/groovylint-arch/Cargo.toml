@@ -11,6 +11,7 @@ categories.workspace = true
 
 [dependencies]
 groovylint-core = { path = "../groovylint-core" }
+groovylint-semantics = { path = "../groovylint-semantics" }
 groovylint-syntax = { path = "../groovylint-syntax" }
 regex.workspace = true
 toml.workspace = true

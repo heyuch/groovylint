@@ -2,8 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use groovylint_arch::{FactCollector, FactPlan, FileFacts};
 use groovylint_core::{Diagnostic, Severity, SourceFile};
+use groovylint_semantics::{FactCollector, FactPlan, FileFacts};
 use groovylint_syntax::ast::Stmt;
 use groovylint_syntax::parser::ParseOutput;
 
