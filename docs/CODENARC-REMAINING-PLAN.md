@@ -11,9 +11,9 @@ Final review and prioritized next steps:
 
 ```text
 2959 corpus cases
-2618 matching CodeNarc
- 198 known differences
-  55 blocked by our parser
+2661 matching CodeNarc
+ 155 known differences
+  12 blocked by our parser
  143 cases for rules we do not implement
 ```
 
@@ -30,7 +30,7 @@ attempt is reverted and recorded below instead of being hidden in the ledger.
 | 2 | Semantic index / types | `ImplementationAsType`, `MissingOverrideAnnotation`, `CloseWithoutCloseable`, JDBC/Date/logger rules | 50 | partial |
 | 3 | Scope / binding graph | unused variables, parameters, imports, private members | 18 | complete |
 | 4 | Control flow / dataflow | unnecessary if/null checks, duplicate constants, instance checks | 25 | partial |
-| 5 | Parser / AST completeness | destructuring, `var`, modifier order, empty statements, labels, map colons | 55+ | blocked |
+| 5 | Parser / AST completeness | destructuring, `var`, modifier order, empty statements, labels, map colons | 12 | partial |
 | 6 | Rule configuration model | `IllegalClassMember`, `FieldName`, `NoDef`, package/path rules | 20 | partial |
 | 7 | Javadoc / comment model | empty and missing Javadoc tag rules | 10 | partial |
 | 8 | Metrics / external data | `CrapMetric`, size/count edge cases | 5 | partial |
@@ -132,21 +132,15 @@ expression is constant, or whether a value can be null.
 
 ### Gap
 
-55 cases are rejected before any rule runs.
+12 cases are rejected before any rule runs.
 
 ### Work list
 
-- destructuring declarations;
-- `var`;
-- modifier order (`def static`, `volatile` after type);
-- empty for/while statements;
-- labels and empty statements;
-- map-entry colon variants;
-- closure/lambda arrow variants;
-- untyped static fields currently parsed as expression statements;
-- annotation fully-qualified names and spans.
+- remaining switch/closure edge syntax;
+- one typed destructuring case;
+- malformed fixtures with unterminated strings or truncated files.
 
-The parser budget is pinned at 55.  Parser work must be its own commit and must
+The parser budget is pinned at 12. Parser work must be its own commit and must
 not increase the budget.
 
 ## Phase 6: rule configuration model
@@ -354,10 +348,29 @@ Phase 2, semantic/type:
   `UnnecessaryParenthesesForMethodCallWithClosure` for receiver-qualified
   calls.
 
+### Parser / semantic / container pass
+
+- Parser now handles annotations before package/import declarations,
+  typed destructuring, closure/lambda arrows and defaults, `def`/`var` params,
+  try-with-resources split over lines, empty statements, `var` as an
+  identifier, modifier-only fields, switch arrow cases, chained calls,
+  `as` casts over line breaks and `?=` assignment. Parser-blocked cases dropped
+  from 55 to 12; net known differences dropped from 198 to 155.
+- Added `ContainerIndex` for list/map spans and made `Indentation` skip
+  Javadoc/comment lines, collection continuation lines and closing braces;
+  five indentation cases now pass.
+- Added a file-level `TypeIndex` for class/interface inheritance and method
+  signatures; `MissingOverrideAnnotation` now works through superclasses,
+  interfaces, nested classes and anonymous classes. All six override cases pass.
+- Anonymous class bodies are now handled by `ClassStartsWithBlankLine` and
+  `ClassEndsWithBlankLine`; all four anonymous-class blank-line cases pass.
+- `ImplementationAsType` remains blocked by the harvested `$badType`
+  placeholders; the remaining six fixtures contain no real type name.
+
 Result after this attempt:
 
 ```text
-2618 matching
- 198 known differences
-  55 parser-blocked
+2661 matching
+ 155 known differences
+  12 parser-blocked
 ```
