@@ -4,7 +4,7 @@
 //! implemented on the raw text rather than the AST.
 
 use groovylint_core::Severity;
-use groovylint_syntax::ast::{Block, ClassDecl, ClassKind, ExprKind, MethodDecl, Stmt};
+use groovylint_syntax::ast::{Block, ClassDecl, ClassKind, Expr, ExprKind, Item, MethodDecl, Stmt};
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
 use groovylint_syntax::token::TokenKind;
@@ -94,7 +94,7 @@ impl Rule for ClassEndsWithBlankLineRule {
 
 impl AstRule for ClassEndsWithBlankLineRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Class)
+        NodeMask::of(NodeKind::Class).union(NodeMask::of(NodeKind::Expr))
     }
 
     fn enter(
@@ -103,6 +103,15 @@ impl AstRule for ClassEndsWithBlankLineRule {
         context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
+        if let NodeRef::Expr(expr) = node {
+            if let ExprKind::New {
+                body: Some(items), ..
+            } = &expr.kind
+            {
+                self.check_anonymous_end(context, sink, expr, items);
+            }
+            return;
+        }
         let NodeRef::Class(class) = node else {
             return;
         };
@@ -181,7 +190,7 @@ impl Rule for ClassStartsWithBlankLineRule {
 
 impl AstRule for ClassStartsWithBlankLineRule {
     fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Class)
+        NodeMask::of(NodeKind::Class).union(NodeMask::of(NodeKind::Expr))
     }
 
     fn enter(
@@ -190,6 +199,15 @@ impl AstRule for ClassStartsWithBlankLineRule {
         context: &FileContext<'_>,
         sink: &mut DiagnosticSink<'_>,
     ) {
+        if let NodeRef::Expr(expr) = node {
+            if let ExprKind::New {
+                body: Some(items), ..
+            } = &expr.kind
+            {
+                self.check_anonymous_start(context, sink, expr, items);
+            }
+            return;
+        }
         let NodeRef::Class(class) = node else {
             return;
         };
@@ -282,7 +300,7 @@ impl AstRule for ClassStartsWithBlankLineRule {
 }
 
 /// The span of a class member, for the blank-line rules.
-fn member_span(member: &groovylint_syntax::ast::Item) -> Option<groovylint_core::Span> {
+fn member_span(member: &Item) -> Option<groovylint_core::Span> {
     use groovylint_syntax::ast::Item;
     match member {
         Item::Field(field) => Some(field.span),
@@ -290,6 +308,120 @@ fn member_span(member: &groovylint_syntax::ast::Item) -> Option<groovylint_core:
         Item::Class(class) => Some(class.span),
         Item::Initializer(initializer) => Some(initializer.span),
         _ => None,
+    }
+}
+
+fn anonymous_braces(
+    context: &FileContext<'_>,
+    expr: &Expr,
+    items: &[Item],
+) -> Option<(usize, usize)> {
+    let first = items.first()?;
+    let last = items.last()?;
+    let source = context.source.text();
+    let open = source
+        .get(expr.span.start..first_span(first)?.start)?
+        .rfind('{')?;
+    let close = source.get(last_span(last)?.end..expr.span.end)?.find('}')?;
+    Some((
+        line_of(context, expr.span.start + open),
+        line_of(context, last_span(last)?.end + close),
+    ))
+}
+
+fn first_span(item: &Item) -> Option<groovylint_core::Span> {
+    match item {
+        Item::Class(class) => Some(class.span),
+        Item::Method(method) => Some(method.span),
+        Item::Field(field) => Some(field.span),
+        Item::Initializer(initializer) => Some(initializer.span),
+        Item::Statement(statement) => Some(statement.span()),
+        Item::Group(items) => items.first().and_then(first_span),
+    }
+}
+
+fn last_span(item: &Item) -> Option<groovylint_core::Span> {
+    match item {
+        Item::Class(class) => Some(class.span),
+        Item::Method(method) => Some(method.span),
+        Item::Field(field) => Some(field.span),
+        Item::Initializer(initializer) => Some(initializer.span),
+        Item::Statement(statement) => Some(statement.span()),
+        Item::Group(items) => items.last().and_then(last_span),
+    }
+}
+
+impl ClassEndsWithBlankLineRule {
+    fn check_anonymous_end(
+        &self,
+        context: &FileContext<'_>,
+        sink: &mut DiagnosticSink<'_>,
+        expr: &Expr,
+        items: &[Item],
+    ) {
+        if self.depth > 0 && self.ignore_inner_classes {
+            return;
+        }
+        let Some((open, close)) = anonymous_braces(context, expr, items) else {
+            return;
+        };
+        if close <= open {
+            return;
+        }
+        let required = self.blank_line_required.unwrap_or(true);
+        let blank = is_blank(context, close.saturating_sub(1));
+        if required && !blank {
+            report_line(
+                context,
+                sink,
+                close,
+                "Class does not end with a blank line before the closing brace",
+            );
+        } else if !required && blank {
+            report_line(
+                context,
+                sink,
+                close,
+                "Class ends with an empty line before the closing brace",
+            );
+        }
+    }
+}
+
+impl ClassStartsWithBlankLineRule {
+    fn check_anonymous_start(
+        &self,
+        context: &FileContext<'_>,
+        sink: &mut DiagnosticSink<'_>,
+        expr: &Expr,
+        items: &[Item],
+    ) {
+        if self.depth > 0 && self.ignore_inner_classes {
+            return;
+        }
+        let Some((open, close)) = anonymous_braces(context, expr, items) else {
+            return;
+        };
+        if close <= open {
+            return;
+        }
+        let required = self.blank_line_required.unwrap_or(true);
+        let blank = is_blank(context, open + 1);
+        if required && !blank {
+            report_line(
+                context,
+                sink,
+                open + 1,
+                "Class does not start with a blank line after the opening brace",
+            );
+        } else if !required && blank {
+            report_line(
+                context,
+                sink,
+                open + 1,
+                "Class starts with a blank line after the opening brace",
+            );
+        }
     }
 }
 
@@ -1113,24 +1245,34 @@ impl FileRule for IndentationRule {
         if width == 0 {
             return;
         }
+        let containers = crate::traverse::ContainerIndex::build(context.script);
         for line in 1..=context.source.line_count() {
             let Some(text) = context.source.line_text(line) else {
                 continue;
             };
-            if text.trim().is_empty() {
+            let trimmed = text.trim_start();
+            if trimmed.is_empty()
+                || trimmed.starts_with('*')
+                || trimmed.starts_with("/*")
+                || trimmed.starts_with("//")
+                || trimmed.starts_with('}')
+            {
                 continue;
             }
             let mut indent = 0;
             for ch in text.chars() {
                 match ch {
-                    ' ' => indent += 1,
-                    '\t' => indent += width,
+                    ' ' | '\t' => indent += 1,
                     _ => break,
                 }
             }
-            if indent % width != 0
-                && let Some(span) = context.source.line_span(line)
-            {
+            let Some(span) = context.source.line_span(line) else {
+                continue;
+            };
+            if containers.is_continuation(span.start + indent, span.start) {
+                continue;
+            }
+            if indent % width != 0 {
                 sink.report(
                     span,
                     format!("The indentation is not a multiple of {width} spaces"),

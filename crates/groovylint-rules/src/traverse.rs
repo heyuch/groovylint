@@ -308,3 +308,53 @@ pub fn walk_expr(expr: &Expr, visitor: &mut impl AstVisitor) {
 
     visitor.exit(node);
 }
+
+/// A lightweight index of list/map literal spans.
+///
+/// Rules that care about continuation lines can ask whether an offset is inside
+/// a collection literal without re-walking the AST.
+#[derive(Default)]
+pub struct ContainerIndex {
+    collections: Vec<groovylint_core::Span>,
+}
+
+impl ContainerIndex {
+    /// Builds the index for a script.
+    #[must_use]
+    pub fn build(script: &Script) -> Self {
+        struct Builder {
+            index: ContainerIndex,
+        }
+        impl AstVisitor for Builder {
+            fn enter(&mut self, node: NodeRef<'_>) {
+                if let NodeRef::Expr(expr) = node
+                    && matches!(expr.kind, ExprKind::List(_) | ExprKind::Map(_))
+                {
+                    self.index.collections.push(expr.span);
+                }
+            }
+            fn exit(&mut self, _node: NodeRef<'_>) {}
+        }
+        let mut builder = Builder {
+            index: Self::default(),
+        };
+        walk_script(script, &mut builder);
+        builder.index
+    }
+
+    /// Returns whether `offset` lies inside a list or map literal.
+    #[must_use]
+    pub fn contains(&self, offset: usize) -> bool {
+        self.collections
+            .iter()
+            .any(|span| span.start <= offset && offset < span.end)
+    }
+
+    /// Returns whether `offset` is inside a list/map that starts on another line.
+    #[must_use]
+    pub fn is_continuation(&self, offset: usize, line_start: usize) -> bool {
+        self.collections
+            .iter()
+            .any(|span| span.start <= offset && offset < span.end && span.start < line_start)
+    }
+}

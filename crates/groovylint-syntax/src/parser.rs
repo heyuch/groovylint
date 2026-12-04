@@ -67,6 +67,9 @@ struct Parser<'a> {
     last_type_arguments: Vec<String>,
     /// Declaration kind of the class body being parsed.
     class_kind: Option<ClassKind>,
+    /// Whether the current expression is a `case` label, where `->` is a
+    /// separator rather than a lambda arrow.
+    in_switch_label: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -79,6 +82,7 @@ impl<'a> Parser<'a> {
             last_type_annotations: Vec::new(),
             last_type_arguments: Vec::new(),
             class_kind: None,
+            in_switch_label: false,
         }
     }
 
@@ -91,6 +95,22 @@ impl<'a> Parser<'a> {
         let mut items = Vec::new();
 
         while !self.at(TokenKind::Eof) {
+            // Annotations may decorate a package or import declaration.
+            if self.at(TokenKind::At) {
+                let saved = self.pos;
+                let _ = self.parse_prefix()?;
+                if self.at(TokenKind::Package) && package.is_none() && items.is_empty() {
+                    package = Some(self.parse_package()?);
+                    self.skip_separators();
+                    continue;
+                }
+                if self.at(TokenKind::Import) {
+                    imports.push(self.parse_import()?);
+                    self.skip_separators();
+                    continue;
+                }
+                self.pos = saved;
+            }
             if self.at(TokenKind::Package) && package.is_none() && items.is_empty() {
                 package = Some(self.parse_package()?);
             } else if self.at(TokenKind::Import) {
@@ -178,7 +198,10 @@ impl<'a> Parser<'a> {
         }
 
         // A declaration without a type: `private static SALT = "salt"`.
-        if in_class && self.at_ident_like() && self.peek_kind(1) == TokenKind::Assign {
+        if in_class
+            && self.at_ident_like()
+            && matches!(self.peek_kind(1), TokenKind::Assign | TokenKind::Comma)
+        {
             let name = self.expect_ident_text()?;
             return self.parse_field_or_var(start, name, true, None, &prefix);
         }
@@ -188,14 +211,10 @@ impl<'a> Parser<'a> {
             if self.at(TokenKind::Lt) {
                 self.skip_balanced(TokenKind::Lt, TokenKind::Gt)?;
             }
-            // `def private field`, `def final x`: the modifier may follow the type.
-            let prefix = if self.at_modifier() {
-                let mut merged = prefix;
-                merged.absorb(self.parse_prefix()?);
-                merged
-            } else {
-                prefix
-            };
+            // `def private field`, `def final x`: the modifier may follow the
+            // type, possibly after a newline.
+            let mut prefix = prefix;
+            prefix.absorb(self.parse_prefix()?);
             if self.at(TokenKind::LeftParen) {
                 return self.parse_name_list_declaration(&prefix);
             }
@@ -578,12 +597,34 @@ impl<'a> Parser<'a> {
 
     /// Parses `def (a, b) = [1, 2]`, keeping one declaration per name.
     fn parse_name_list_declaration(&mut self, prefix: &PrefixInfo) -> Result<Item, ParseError> {
+        self.parse_name_list_statement(prefix).map(Item::Statement)
+    }
+
+    /// Parses `(a, B b) = value` destructuring in a statement position.
+    fn parse_name_list_statement(&mut self, prefix: &PrefixInfo) -> Result<Stmt, ParseError> {
         self.expect(TokenKind::LeftParen)?;
-        let mut names = Vec::new();
+        let mut names: Vec<(Token, Option<String>)> = Vec::new();
         loop {
             self.skip_newlines();
+            let mut type_name = None;
+            if self.eat(TokenKind::Def) || self.eat(TokenKind::Var) {
+                // untyped destructured name
+            } else if self.at(TokenKind::Ident)
+                && !matches!(self.peek_kind(1), TokenKind::Comma | TokenKind::RightParen)
+            {
+                let saved = self.pos;
+                if let Ok(name) = self.parse_type_name() {
+                    if self.at_ident_like() {
+                        type_name = Some(name);
+                    } else {
+                        self.pos = saved;
+                    }
+                } else {
+                    self.pos = saved;
+                }
+            }
             let token = self.expect_ident()?;
-            names.push(token);
+            names.push((token, type_name));
             if !self.eat(TokenKind::Comma) {
                 break;
             }
@@ -597,19 +638,17 @@ impl<'a> Parser<'a> {
         };
         let end = self.previous_span().end;
         let mut declarations = Vec::new();
-        for token in names {
+        for (token, type_name) in names {
             declarations.push(Stmt::VarDecl(VarDecl {
                 name: token.text(self.source).to_string(),
-                type_name: None,
+                type_name,
                 annotations: prefix.annotations.clone(),
                 annotation_details: prefix.annotation_details.clone(),
                 init: init.clone(),
                 span: Span::new(token.span.start, end),
             }));
         }
-        // Kept as statements: a name list is rare enough that reporting it as a
-        // group of declarations is worth more than modelling it as fields.
-        Ok(Item::Statement(combine_declarations(declarations)))
+        Ok(combine_declarations(declarations))
     }
 
     fn parse_field_or_var(
@@ -718,25 +757,6 @@ impl<'a> Parser<'a> {
     }
 
     /// `(a, b) = [1, 2]`: a destructuring assignment, which carries no declaration.
-    fn parse_tuple_assignment(&mut self, start: usize) -> Result<Stmt, ParseError> {
-        self.advance();
-        let mut depth = 1usize;
-        while depth > 0 && !self.at(TokenKind::Eof) {
-            match self.current().kind {
-                TokenKind::LeftParen | TokenKind::LeftBracket | TokenKind::LeftBrace => depth += 1,
-                TokenKind::RightParen | TokenKind::RightBracket | TokenKind::RightBrace => {
-                    depth -= 1;
-                }
-                _ => {}
-            }
-            self.advance();
-        }
-        if self.eat(TokenKind::Assign) {
-            let _ = self.parse_expression()?;
-        }
-        Ok(Stmt::Empty(Span::new(start, self.previous_span().end)))
-    }
-
     fn looks_like_tuple_assignment(&self) -> bool {
         let mut depth = 0usize;
         let mut offset = 0usize;
@@ -757,7 +777,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_statement(&mut self) -> Result<Stmt, ParseError> {
-        self.skip_separators();
+        self.skip_newlines();
         let start = self.current().span.start;
 
         match self.current().kind {
@@ -767,7 +787,12 @@ impl<'a> Parser<'a> {
                 return Ok(self.parse_label(start));
             }
             TokenKind::LeftParen if self.looks_like_tuple_assignment() => {
-                return self.parse_tuple_assignment(start);
+                return self.parse_name_list_statement(&PrefixInfo::default());
+            }
+            TokenKind::Semicolon => {
+                let span = self.current().span;
+                self.advance();
+                return Ok(Stmt::Empty(span));
             }
             TokenKind::If => return self.parse_if(start),
             TokenKind::While => return self.parse_while(start),
@@ -800,6 +825,13 @@ impl<'a> Parser<'a> {
             _ => {}
         }
 
+        if (self.at(TokenKind::Def) || self.at(TokenKind::Var))
+            && self.peek_kind(1) == TokenKind::LeftParen
+        {
+            self.advance();
+            return self.parse_name_list_statement(&PrefixInfo::default());
+        }
+
         let leading_prefix = if self.at(TokenKind::At)
             || matches!(
                 self.current().kind,
@@ -818,7 +850,10 @@ impl<'a> Parser<'a> {
         if self.looks_like_local_declaration() {
             let start = self.current().span.start;
             let mut type_name = None;
-            if !self.eat(TokenKind::Def) && !self.eat(TokenKind::Var) {
+            let mut leading_prefix = leading_prefix;
+            if self.eat(TokenKind::Def) || self.eat(TokenKind::Var) {
+                leading_prefix.absorb(self.parse_prefix()?);
+            } else {
                 type_name = Some(self.parse_type_name()?);
             }
             let name = self.expect_ident_text()?;
@@ -1050,6 +1085,8 @@ impl<'a> Parser<'a> {
                 if !self.eat(TokenKind::Comma)
                     && !self.eat(TokenKind::Semicolon)
                     && !self.at_ident_like()
+                    && !self.at(TokenKind::Def)
+                    && !self.at(TokenKind::Var)
                 {
                     break;
                 }
@@ -1059,6 +1096,7 @@ impl<'a> Parser<'a> {
             self.nesting -= 1;
         }
 
+        self.skip_newlines();
         let mut body = self.parse_block()?;
         if !resources.is_empty() {
             let mut statements = resources;
@@ -1122,10 +1160,32 @@ impl<'a> Parser<'a> {
         while !self.at(TokenKind::RightBrace) && !self.at(TokenKind::Eof) {
             let case_start = self.current().span.start;
             let label = if self.eat(TokenKind::Case) {
+                self.in_switch_label = true;
                 let label = self.parse_expression()?;
+                self.in_switch_label = false;
+                if self.eat(TokenKind::Arrow) {
+                    self.skip_newlines();
+                    let body = vec![self.parse_statement()?];
+                    cases.push(SwitchCase {
+                        label: Some(label),
+                        body,
+                        span: Span::new(case_start, self.previous_span().end),
+                    });
+                    continue;
+                }
                 self.expect(TokenKind::Colon)?;
                 Some(label)
             } else if self.eat(TokenKind::Default) {
+                if self.eat(TokenKind::Arrow) {
+                    self.skip_newlines();
+                    let body = vec![self.parse_statement()?];
+                    cases.push(SwitchCase {
+                        label: None,
+                        body,
+                        span: Span::new(case_start, self.previous_span().end),
+                    });
+                    continue;
+                }
                 self.expect(TokenKind::Colon)?;
                 None
             } else {
@@ -1234,23 +1294,30 @@ impl<'a> Parser<'a> {
 
     fn parse_assignment(&mut self) -> Result<Expr, ParseError> {
         let left = self.parse_ternary()?;
-        let op = match self.current().kind {
-            TokenKind::Assign => Some(AssignOp::Assign),
-            TokenKind::PlusAssign => Some(AssignOp::Add),
-            TokenKind::MinusAssign => Some(AssignOp::Sub),
-            TokenKind::StarAssign => Some(AssignOp::Mul),
-            TokenKind::SlashAssign => Some(AssignOp::Div),
-            TokenKind::PercentAssign => Some(AssignOp::Mod),
-            TokenKind::AmpAssign => Some(AssignOp::BitAnd),
-            TokenKind::PipeAssign => Some(AssignOp::BitOr),
-            TokenKind::CaretAssign => Some(AssignOp::BitXor),
-            TokenKind::ShiftLeftAssign => Some(AssignOp::ShiftLeft),
-            TokenKind::ShiftRightAssign => Some(AssignOp::ShiftRight),
-            TokenKind::PowerAssign => Some(AssignOp::Power),
-            _ => None,
+        let op = if self.at(TokenKind::Question) && self.peek_kind(1) == TokenKind::Assign {
+            Some(AssignOp::Assign)
+        } else {
+            match self.current().kind {
+                TokenKind::Assign => Some(AssignOp::Assign),
+                TokenKind::PlusAssign => Some(AssignOp::Add),
+                TokenKind::MinusAssign => Some(AssignOp::Sub),
+                TokenKind::StarAssign => Some(AssignOp::Mul),
+                TokenKind::SlashAssign => Some(AssignOp::Div),
+                TokenKind::PercentAssign => Some(AssignOp::Mod),
+                TokenKind::AmpAssign => Some(AssignOp::BitAnd),
+                TokenKind::PipeAssign => Some(AssignOp::BitOr),
+                TokenKind::CaretAssign => Some(AssignOp::BitXor),
+                TokenKind::ShiftLeftAssign => Some(AssignOp::ShiftLeft),
+                TokenKind::ShiftRightAssign => Some(AssignOp::ShiftRight),
+                TokenKind::PowerAssign => Some(AssignOp::Power),
+                _ => None,
+            }
         };
 
         if let Some(op) = op {
+            if self.at(TokenKind::Question) {
+                self.advance();
+            }
             self.advance();
             self.skip_newlines();
             let value = self.parse_assignment()?;
@@ -1271,6 +1338,9 @@ impl<'a> Parser<'a> {
     fn parse_ternary(&mut self) -> Result<Expr, ParseError> {
         let condition = self.parse_or()?;
         self.skip_continuation_newline(TokenKind::Question);
+        if self.at(TokenKind::Question) && self.peek_kind(1) == TokenKind::Assign {
+            return Ok(condition);
+        }
         if self.eat(TokenKind::Question) {
             self.skip_newlines();
             let then_expr = self.parse_expression()?;
@@ -1352,6 +1422,7 @@ impl<'a> Parser<'a> {
             if !self.eat(TokenKind::As) {
                 break;
             }
+            self.skip_newlines();
             let type_name = self.parse_type_name()?;
             let span = Span::new(expr.span.start, self.previous_span().end);
             expr = Expr {
@@ -1582,7 +1653,10 @@ impl<'a> Parser<'a> {
                 TokenKind::LeftParen
                     if matches!(
                         expr.kind,
-                        ExprKind::This | ExprKind::Super | ExprKind::Closure { .. }
+                        ExprKind::This
+                            | ExprKind::Super
+                            | ExprKind::Closure { .. }
+                            | ExprKind::Call { .. }
                     ) =>
                 {
                     let args = self.parse_arguments()?;
@@ -1603,7 +1677,13 @@ impl<'a> Parser<'a> {
                     self.advance();
                     expr = self.parse_member(expr, safe)?;
                 }
-                TokenKind::LeftBracket | TokenKind::SafeIndex => {
+                TokenKind::LeftBracket | TokenKind::SafeIndex
+                    if self.current().kind == TokenKind::SafeIndex
+                        || self
+                            .source
+                            .get(expr.span.end..self.current().span.start)
+                            .is_some_and(str::is_empty) =>
+                {
                     let safe = self.current().kind == TokenKind::SafeIndex;
                     self.advance();
                     self.nesting += 1;
@@ -1847,7 +1927,7 @@ impl<'a> Parser<'a> {
                     span: token.span,
                 })
             }
-            TokenKind::Ident | TokenKind::Record | TokenKind::Permits => {
+            TokenKind::Ident | TokenKind::Var | TokenKind::Record | TokenKind::Permits => {
                 self.advance();
                 let mut name = token.text(self.source).to_string();
                 if self.at(TokenKind::LeftBracket) && self.peek_kind(1) == TokenKind::RightBracket {
@@ -1855,7 +1935,7 @@ impl<'a> Parser<'a> {
                     self.advance();
                     name.push_str("[]");
                 }
-                if self.at(TokenKind::Arrow) {
+                if self.at(TokenKind::Arrow) && !self.in_switch_label {
                     self.advance();
                     let param = Param {
                         name,
@@ -1952,7 +2032,10 @@ impl<'a> Parser<'a> {
         let mut params = Vec::new();
         while !self.at(TokenKind::RightParen) && !self.at(TokenKind::Eof) {
             let prefix = self.parse_prefix()?;
-            let type_name = if self.looks_like_local_declaration() {
+            let type_name = if self.at(TokenKind::Def) || self.at(TokenKind::Var) {
+                self.advance();
+                None
+            } else if self.looks_like_local_declaration() {
                 Some(self.parse_type_name()?)
             } else {
                 None
@@ -1963,13 +2046,18 @@ impl<'a> Parser<'a> {
                 return Ok(None);
             }
             let token = self.advance();
+            let default_value = if self.eat(TokenKind::Assign) {
+                Some(self.parse_expression()?)
+            } else {
+                None
+            };
             params.push(Param {
                 name: token.text(self.source).to_string(),
                 type_name,
                 annotations: prefix.annotations,
                 annotation_details: prefix.annotation_details,
                 type_annotations: self.last_type_annotations.clone(),
-                default_value: None,
+                default_value,
                 span: token.span,
             });
             self.skip_newlines();
@@ -2195,6 +2283,33 @@ impl<'a> Parser<'a> {
             });
         }
 
+        if self.at(TokenKind::Star) && self.peek_kind(1) == TokenKind::Colon {
+            let star = self.advance();
+            self.advance();
+            let mut entries = vec![(
+                Expr {
+                    kind: ExprKind::Variable("*".to_string()),
+                    span: star.span,
+                },
+                self.parse_argument_expression()?,
+            )];
+            while self.eat(TokenKind::Comma) {
+                self.skip_newlines();
+                if self.at(TokenKind::RightBracket) {
+                    break;
+                }
+                let key = self.parse_expression()?;
+                self.expect(TokenKind::Colon)?;
+                entries.push((key, self.parse_argument_expression()?));
+            }
+            self.skip_newlines();
+            self.expect(TokenKind::RightBracket)?;
+            return Ok(Expr {
+                kind: ExprKind::Map(entries),
+                span: Span::new(start, self.previous_span().end),
+            });
+        }
+
         if self.at(TokenKind::RightBracket) {
             self.advance();
             return Ok(Expr {
@@ -2315,18 +2430,21 @@ impl<'a> Parser<'a> {
                     break;
                 }
                 let token = self.advance();
+                let default_value = if self.eat(TokenKind::Assign) {
+                    Some(self.parse_expression()?)
+                } else {
+                    None
+                };
                 params.push(Param {
                     name: token.text(self.source).to_string(),
                     type_name,
                     annotations: prefix.annotations,
                     annotation_details: prefix.annotation_details,
                     type_annotations: self.last_type_annotations.clone(),
-                    default_value: None,
+                    default_value,
                     span: token.span,
                 });
-                if self.eat(TokenKind::Assign) {
-                    let _ = self.parse_expression()?;
-                }
+                self.skip_newlines();
                 if self.eat(TokenKind::Comma) {
                     self.skip_newlines();
                     continue;
@@ -2524,19 +2642,6 @@ impl<'a> Parser<'a> {
         is_name && self.peek_kind(1) == TokenKind::Colon
     }
 
-    fn at_modifier(&self) -> bool {
-        matches!(
-            self.current().kind,
-            TokenKind::Public
-                | TokenKind::Private
-                | TokenKind::Protected
-                | TokenKind::Static
-                | TokenKind::Final
-                | TokenKind::Abstract
-                | TokenKind::Synchronized
-        )
-    }
-
     fn at_ident_like(&self) -> bool {
         matches!(
             self.current().kind,
@@ -2713,14 +2818,25 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_qualified_name(&mut self) -> Result<String, ParseError> {
-        let mut name = self.expect_ident_text()?;
-        while self.at(TokenKind::Dot) && self.at_ident_like_after(1) {
+        let mut name = self.qualified_segment()?;
+        while self.at(TokenKind::Dot)
+            && (self.at_ident_like_after(1) || is_property_name_keyword(self.peek_kind(1)))
+        {
             self.advance();
-            let segment = self.expect_ident_text()?;
+            let segment = self.qualified_segment()?;
             name.push('.');
             name.push_str(&segment);
         }
         Ok(name)
+    }
+
+    fn qualified_segment(&mut self) -> Result<String, ParseError> {
+        let token = self.current();
+        if self.at_ident_like() || is_property_name_keyword(token.kind) {
+            self.advance();
+            return Ok(token.text(self.source).to_string());
+        }
+        Err(self.error_here(format!("expected name, found {}", token.kind.describe())))
     }
 
     fn skip_balanced(&mut self, open: TokenKind, close: TokenKind) -> Result<(), ParseError> {
@@ -2785,7 +2901,7 @@ impl<'a> Parser<'a> {
     }
 
     fn expect_ident(&mut self) -> Result<Token, ParseError> {
-        if self.at_ident_like() {
+        if self.at_ident_like() || self.at(TokenKind::Var) {
             return Ok(self.advance());
         }
         Err(self.error_here(format!(
