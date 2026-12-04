@@ -11,6 +11,7 @@ use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
 use crate::rule::{
     Category, DiagnosticSink, FileContext, FileRule, NodeRef, Rule, RuleMeta, RuleProperties,
 };
+use crate::rules::misc::text_contains_identifier;
 use crate::rules::util::is_test_file;
 use crate::traverse::{self, AstVisitor};
 
@@ -459,25 +460,6 @@ impl UnusedPrivateMethodRule {
             .iter()
             .any(|name| has_annotation(&method.annotations, name))
     }
-}
-
-fn text_contains_identifier(text: &str, name: &str) -> bool {
-    let bytes = text.as_bytes();
-    let target = name.as_bytes();
-    let mut index = 0;
-    while index + target.len() <= bytes.len() {
-        if &bytes[index..index + target.len()] == target {
-            let before_ok = index == 0
-                || !(bytes[index - 1].is_ascii_alphanumeric() || bytes[index - 1] == b'_');
-            let after = bytes.get(index + target.len()).copied();
-            let after_ok = after.is_none_or(|byte| !(byte.is_ascii_alphanumeric() || byte == b'_'));
-            if before_ok && after_ok {
-                return true;
-            }
-        }
-        index += 1;
-    }
-    false
 }
 
 fn anonymous_class_mentions(script: &Script, source: &str, name: &str) -> bool {

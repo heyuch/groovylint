@@ -1262,7 +1262,7 @@ fn anonymous_class_mentions(
     finder.found
 }
 
-fn text_contains_identifier(text: &str, name: &str) -> bool {
+pub(crate) fn text_contains_identifier(text: &str, name: &str) -> bool {
     let bytes = text.as_bytes();
     let target = name.as_bytes();
     let mut index = 0;
