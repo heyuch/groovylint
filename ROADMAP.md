@@ -343,9 +343,12 @@ Unified-run tasks:
   the same pipeline.
 - [x] Merge diagnostics from all analyzers, apply baseline once, sort
   deterministically, and emit one report and exit code.
-- [ ] Define changed-files semantics: build arch facts from the full project, then
-  optionally filter reported findings; never build the module graph from only
-  changed files.
+- [ ] Define changed-files semantics: build a full `SymbolFacts` index (modules,
+  classes, roles), collect full reference edges only for changed sources, and
+  run global rules on the full graph or explicitly skip them with a warning.
+  Add a `--report-changed-only` mode (full graph, filter findings) as the safe
+  default; never build the module graph from only changed files. Treat
+  build/module metadata changes as full-check triggers.
 - [x] Add combined output tests: identical findings to separate runs and baseline
   integration.
 - [ ] Add an explicit one-parse and deterministic-thread-count test.

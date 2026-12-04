@@ -268,6 +268,10 @@ single source span.
 - **Structure groups are one level deep.** Direct child modules are bound; nested
   groups and the `all.` role scope are still open.
 - **Unmodelled modules are warnings.** They are visible but not yet baseline-aware.
+- **Changed-files architecture is not complete.** The current changed mode passes
+  only changed files to the project index. Use full discovery and report-side
+  filtering until `SymbolFacts + changed references` lands; see
+  [`UNIFIED-ANALYSIS.md`](UNIFIED-ANALYSIS.md) §9.
 - **Structure targets are module-only.** External libraries remain package/class
   `notDependOn` rules; they are not part of a group.
 - **No export/opens model.** A role boundary is expressed by omission from `depends`;

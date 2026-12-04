@@ -201,7 +201,152 @@ pass.
 Exit code: 1 if any non-baselined finding exists; 0 otherwise. A parse error is a
 normal finding and participates in the baseline like any other rule.
 
-## 9. Compatibility and migration
+## 9. Changed-files semantics
+
+`--changed-files` answers "which findings should be reported now". It is not the
+same question as "which symbols are needed to decide whether a finding is valid".
+Architecture rules need both, and the current implementation does not separate
+them: it gives the selected (changed) files to `Project`, so target classes and
+module topology can be missing.
+
+### 9.1 Why a changed file alone is not enough
+
+A changed source can be checked only if the analyser can resolve its targets.
+For example:
+
+```groovy
+// policy/policy-api/.../PolicyApi.groovy
+import com.acme.claim.domain.Claim
+
+class PolicyApi {
+    Claim forbidden
+}
+```
+
+The changed file contains the dependency. It does not contain the fact that
+`Claim` lives in `claim:claim-domain` rather than
+`claim:claim-shared-models`. That mapping comes from the project symbol index,
+which includes unchanged files.
+
+The same applies to target predicates:
+
+- `domain-class = { type = "class", in = "domain-module" }` needs the full set of
+  domain classes, not only the changed ones;
+- a class-name or annotation target may match an unchanged class;
+- a class target may be referenced by a changed file but declared elsewhere.
+
+### 9.2 Some architecture rules are global
+
+These cannot be decided from one changed file, even when its own edges are
+complete:
+
+- `module-acyclic`: the changed file may close a cycle through unchanged files;
+- `module-composition` / `children` / `counts`: a new or deleted module changes
+  the module tree without changing any source file;
+- structure group `require.roles`, role completeness, and cardinality;
+- group-level rules that depend on all instances of a group.
+
+A new `policy/policy-risk` module or a changed `build.gradle` can invalidate the
+architecture without touching a single Groovy source file. Treat build/module
+metadata changes as a trigger for a full architecture check.
+
+### 9.3 Split the facts
+
+The right model is:
+
+```text
+all files
+  -> SymbolFacts: module, package, class, annotations, supertypes
+  -> module tree and role ownership
+
+changed files
+  -> ReferenceFacts: imports, field/return/parameter types, new, casts
+  -> outgoing edges from changed sources
+
+all rules
+  -> local edge rules use symbols + changed edges
+  -> global rules need full edges or a previously cached full graph
+```
+
+`SymbolFacts` is not the same as "all reference edges". It is the minimum index
+needed to answer "what is the target?" and "which module/role owns it?".
+Full `FileFacts` for every file is only needed when a rule or cycle check needs
+all edges.
+
+### 9.4 Modes
+
+Proposed modes, in increasing cost and correctness:
+
+| Mode | Facts | Rules that can run | Use |
+|---|---|---|---|
+| `--report-changed-only` | full project facts/edges | all | correct, full graph, filter findings to changed files |
+| `--changed-files` + full symbol index | all symbols, changed edges | local edge rules | fast PR feedback |
+| `--changed-files` + no symbol index | changed files only | only rules that do not resolve targets | not sufficient for current architecture rules |
+
+The safe default is `--report-changed-only`: build the complete graph, evaluate
+all architecture rules, then suppress findings whose source file is unchanged.
+That still gives the user "only changed files are reported" while preserving
+global correctness.
+
+The fast mode should be explicit, for example:
+
+```text
+--changed-files --changed-arch=local
+```
+
+and the CLI must state which global rules were skipped:
+
+```text
+note: changed-arch=local skipped 2 global rules: module-acyclic, module-composition
+```
+
+A local mode must not silently report "architecture clean" when global rules
+could not run.
+
+### 9.5 Rule classification
+
+Local rules (candidate for changed-source mode):
+
+- dependency rules evaluated on an edge whose source is in the changed set;
+- target predicates when all target symbols resolve through `SymbolFacts`;
+- placement rules where the changed file itself is the target.
+
+Global rules (require full edges/topology):
+
+- `acyclic`;
+- `children`, `counts`, composition;
+- structure role completeness and cardinality;
+- any rule whose semantics is "no path anywhere in the project".
+
+The classification belongs in the rule metadata, not in ad-hoc CLI checks, so a
+new rule cannot accidentally run in a mode where its inputs are incomplete.
+
+### 9.6 Current status and implementation order
+
+Current code sends the selected files to `collect_analysis`, so architecture in
+changed mode is **not yet correct**. Until `SymbolFacts + changed edges` exists,
+use `--report-changed-only` semantics (full discovery, report filter) for
+architecture.
+
+Implementation order:
+
+1. separate `SymbolFacts` from reference facts in `FileFacts`/`FactPlan`;
+2. add an all-files symbol pass and a changed-files reference pass;
+3. build `ProjectIndex` from all symbols; build changed-source edges from changed
+   references;
+4. classify rules as local/global in registry metadata;
+5. skip global rules with an explicit note in local mode, or run full graph when
+   requested;
+6. treat `build.gradle` / `settings.gradle` / module-tree changes as full-check
+   triggers;
+7. add tests for:
+   - unchanged target class/module resolved from symbols;
+   - changed source to unchanged target;
+   - global cycle broken by unchanged files;
+   - new module without source changes;
+   - no silent pass when a global rule is skipped.
+
+## 10. Compatibility and migration
 
 1. Add the shared internal `AnalysisRequest` and per-file pipeline.
 2. Implement `analyze` in terms of it.
@@ -218,17 +363,16 @@ Expected saving:
 - nullness and architecture work are still paid once, as they must be;
 - the main win is proportional to parse cost and file count, not to rule count.
 
-## 10. Open questions
+## 11. Open questions
 
 - Should `analyze` be the new documented primary command, with the old commands
   kept only for compatibility? Recommendation: yes after one release of overlap.
 - Should `--rules` default to the basic ruleset in `analyze`? Recommendation:
   no; explicit selection prevents accidental rule runs.
 - Should changed-file mode use one changed set for all analyzers? Recommendation:
-  yes by default; architecture may need the whole project for the graph even
-  when only reporting changed files. The graph must be built from all facts, then
-  findings can be filtered to changed files. This is a separate
-  `--report-changed-only` decision, not a discovery optimization.
+  yes for discovery/reporting, but architecture needs the full symbol index and,
+  for global rules, the full edge graph. The recommended default is
+  `--report-changed-only`; local fast mode must be explicit.
 - Should nullness run before or after rules? It does not matter for correctness;
   schedule it with the per-file work so the parse is hot.
 - Should a root `analysis.toml` be added now? Recommendation: defer until the
