@@ -98,14 +98,14 @@ impl<'a> Parser<'a> {
             // Annotations may decorate a package or import declaration.
             if self.at(TokenKind::At) {
                 let saved = self.pos;
-                let _ = self.parse_prefix()?;
+                let prefix = self.parse_prefix()?;
                 if self.at(TokenKind::Package) && package.is_none() && items.is_empty() {
                     package = Some(self.parse_package()?);
                     self.skip_separators();
                     continue;
                 }
                 if self.at(TokenKind::Import) {
-                    imports.push(self.parse_import()?);
+                    imports.push(self.parse_import(&prefix)?);
                     self.skip_separators();
                     continue;
                 }
@@ -114,7 +114,7 @@ impl<'a> Parser<'a> {
             if self.at(TokenKind::Package) && package.is_none() && items.is_empty() {
                 package = Some(self.parse_package()?);
             } else if self.at(TokenKind::Import) {
-                imports.push(self.parse_import()?);
+                imports.push(self.parse_import(&PrefixInfo::default())?);
             } else {
                 items.push(self.parse_item(false)?);
             }
@@ -140,7 +140,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_import(&mut self) -> Result<ImportDecl, ParseError> {
+    fn parse_import(&mut self, prefix: &PrefixInfo) -> Result<ImportDecl, ParseError> {
         let start = self.expect(TokenKind::Import)?.span.start;
         let is_static = self.eat(TokenKind::Static);
         let mut path = self.parse_qualified_name()?;
@@ -159,6 +159,7 @@ impl<'a> Parser<'a> {
             path,
             alias,
             is_static,
+            suppressed_rules: prefix.suppressed_rules.clone(),
             span: Span::new(start, self.previous_span().end),
         })
     }

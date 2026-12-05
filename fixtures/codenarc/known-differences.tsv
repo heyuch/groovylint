@@ -87,8 +87,6 @@ Indentation/041.groovy	missed: we do not report this case yet
 Indentation/050.groovy	other-line: the rule fires but on a different line
 InsecureRandom/*	missed: we do not report this case yet
 InterfaceName/*	false-positive: we report a case CodeNarc allows
-JdbcConnectionReference/*	false-positive: we report a case CodeNarc allows
-JdbcResultSetReference/*	false-positive: we report a case CodeNarc allows
 LocaleSetDefault/001.groovy	other-line: the rule fires but on a different line
 LocaleSetDefault/002.groovy	missed: we do not report this case yet
 LoggingSwallowsStacktrace/*	missed: we do not report this case yet

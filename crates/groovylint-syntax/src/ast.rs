@@ -47,6 +47,8 @@ pub struct ImportDecl {
     pub alias: Option<String>,
     /// Whether this is a `static` import.
     pub is_static: bool,
+    /// Rules suppressed on this import.
+    pub suppressed_rules: Vec<String>,
     /// Source span.
     pub span: Span,
 }

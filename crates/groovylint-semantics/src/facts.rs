@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use groovylint_core::Span;
 use groovylint_syntax::ast::{
-    Annotation, Block, ClassDecl, ClassKind as AstClassKind, Expr, ExprKind, Item, Literal,
-    MethodDecl, Script, Stmt,
+    Annotation, BinaryOp, Block, ClassDecl, ClassKind as AstClassKind, Expr, ExprKind, Item,
+    Literal, MethodDecl, Script, Stmt,
 };
 use serde::{Deserialize, Serialize};
 
@@ -116,6 +116,7 @@ pub struct ImportFact {
     pub path: String,
     pub alias: Option<String>,
     pub is_static: bool,
+    pub suppressed_rules: Vec<String>,
     pub span: Span,
 }
 
@@ -282,6 +283,23 @@ pub enum ReferenceKind {
     Cast,
     Annotation,
     Import,
+    ClassLiteral,
+    InstanceOf,
+    QualifiedName,
+    CatchType,
+    ClosureParam,
+}
+
+fn dotted_name(expr: &Expr) -> Option<String> {
+    match &expr.kind {
+        ExprKind::Variable(name) => Some(name.clone()),
+        ExprKind::Property {
+            receiver,
+            name,
+            safe: false,
+        } => Some(format!("{}.{}", dotted_name(receiver)?, name)),
+        _ => None,
+    }
 }
 
 /// Facts extracted from one file.
@@ -375,6 +393,7 @@ impl FactCollector {
                     path: import.path.clone(),
                     alias: import.alias.clone(),
                     is_static: import.is_static,
+                    suppressed_rules: import.suppressed_rules.clone(),
                     span: import.span,
                 })
                 .collect();
@@ -502,13 +521,17 @@ impl FactCollector {
     }
 
     pub fn enter_method(&mut self, method: &MethodDecl) {
-        let Some(index) = self.class_stack.last().copied() else {
-            return;
-        };
-        let owner = self.classes[index].fqn.clone();
+        let class_index = self.class_stack.last().copied();
+        let owner = class_index.map_or_else(
+            || self.reference_owner(),
+            |index| self.classes[index].fqn.clone(),
+        );
         // Same rule as fields: the signature is a dependency even when no rule looks
         // at the member itself.
         self.method_type_references(method, &owner);
+        let Some(index) = class_index else {
+            return;
+        };
         if !self.plan.contains(FactPlan::METHODS) {
             return;
         }
@@ -564,25 +587,42 @@ impl FactCollector {
         if !self.plan.contains(FactPlan::TYPE_REFS) {
             return;
         }
-        if let Some(owner) = self.owner() {
-            if let Stmt::VarDecl(decl) = stmt
-                && let Some(type_name) = &decl.type_name
-            {
-                self.references.push(ReferenceFact {
-                    from: owner.to_string(),
-                    to: type_name.clone(),
-                    kind: ReferenceKind::LocalType,
-                    span: decl.span,
-                });
-            } else if let Stmt::ForEach(for_each) = stmt
-                && let Some(type_name) = &for_each.var_type
-            {
-                self.references.push(ReferenceFact {
-                    from: owner.to_string(),
-                    to: type_name.clone(),
-                    kind: ReferenceKind::LocalType,
-                    span: for_each.span,
-                });
+        {
+            let owner = self.reference_owner();
+            match stmt {
+                Stmt::VarDecl(decl) => {
+                    if let Some(type_name) = &decl.type_name {
+                        self.references.push(ReferenceFact {
+                            from: owner.clone(),
+                            to: type_name.clone(),
+                            kind: ReferenceKind::LocalType,
+                            span: decl.span,
+                        });
+                    }
+                }
+                Stmt::ForEach(for_each) => {
+                    if let Some(type_name) = &for_each.var_type {
+                        self.references.push(ReferenceFact {
+                            from: owner.clone(),
+                            to: type_name.clone(),
+                            kind: ReferenceKind::LocalType,
+                            span: for_each.span,
+                        });
+                    }
+                }
+                Stmt::Try(try_stmt) => {
+                    for catch in &try_stmt.catches {
+                        for type_name in &catch.type_names {
+                            self.references.push(ReferenceFact {
+                                from: owner.clone(),
+                                to: type_name.clone(),
+                                kind: ReferenceKind::CatchType,
+                                span: catch.span,
+                            });
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -591,9 +631,7 @@ impl FactCollector {
         if !self.plan.contains(FactPlan::TYPE_REFS) {
             return;
         }
-        let Some(owner) = self.owner().map(ToString::to_string) else {
-            return;
-        };
+        let owner = self.reference_owner();
         match &expr.kind {
             ExprKind::New { type_name, .. } => self.references.push(ReferenceFact {
                 from: owner,
@@ -607,6 +645,56 @@ impl FactCollector {
                 kind: ReferenceKind::Cast,
                 span: expr.span,
             }),
+            ExprKind::Property {
+                receiver,
+                name,
+                safe: false,
+            } if name == "class" => {
+                if let ExprKind::Variable(base) = &receiver.kind {
+                    self.references.push(ReferenceFact {
+                        from: owner,
+                        to: base.clone(),
+                        kind: ReferenceKind::ClassLiteral,
+                        span: expr.span,
+                    });
+                }
+            }
+            ExprKind::Property { .. } | ExprKind::Variable(_) => {
+                if let Some(name) = dotted_name(expr) {
+                    self.references.push(ReferenceFact {
+                        from: owner,
+                        to: name,
+                        kind: ReferenceKind::QualifiedName,
+                        span: expr.span,
+                    });
+                }
+            }
+            ExprKind::Binary {
+                op: BinaryOp::InstanceOf,
+                right,
+                ..
+            } => {
+                if let Some(name) = dotted_name(right) {
+                    self.references.push(ReferenceFact {
+                        from: owner,
+                        to: name,
+                        kind: ReferenceKind::InstanceOf,
+                        span: expr.span,
+                    });
+                }
+            }
+            ExprKind::Closure { params, .. } => {
+                for param in params {
+                    if let Some(type_name) = &param.type_name {
+                        self.references.push(ReferenceFact {
+                            from: owner.clone(),
+                            to: type_name.clone(),
+                            kind: ReferenceKind::ClosureParam,
+                            span: param.span,
+                        });
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -629,6 +717,18 @@ impl FactCollector {
             .last()
             .and_then(|index| self.classes.get(*index))
             .map(|class| class.fqn.as_str())
+    }
+
+    fn reference_owner(&self) -> String {
+        self.owner().map_or_else(
+            || {
+                self.package.as_ref().map_or_else(
+                    || "<script>".to_string(),
+                    |package| format!("{package}.<script>"),
+                )
+            },
+            ToString::to_string,
+        )
     }
 
     fn field_fact(&mut self, field: &groovylint_syntax::ast::FieldDecl, owner: &str) -> FieldFact {
@@ -718,6 +818,7 @@ pub fn collect(path: &Path, module: &str, script: &Script) -> FileFacts {
             path: import.path.clone(),
             alias: import.alias.clone(),
             is_static: import.is_static,
+            suppressed_rules: import.suppressed_rules.clone(),
             span: import.span,
         })
         .collect();

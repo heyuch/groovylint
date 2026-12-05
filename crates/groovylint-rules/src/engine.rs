@@ -4,7 +4,6 @@ use std::collections::BTreeSet;
 
 use groovylint_core::{Diagnostic, Severity, SourceFile};
 use groovylint_semantics::{FactCollector, FactPlan, FileFacts};
-use groovylint_syntax::ast::Stmt;
 use groovylint_syntax::parser::ParseOutput;
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, RuleRegistry};
@@ -239,6 +238,14 @@ struct Suppression {
 /// Drops diagnostics inside a declaration whose `@SuppressWarnings` lists them.
 fn apply_suppressions(script: &groovylint_syntax::ast::Script, diagnostics: &mut Vec<Diagnostic>) {
     let mut suppressions = Vec::new();
+    for import in &script.imports {
+        if !import.suppressed_rules.is_empty() {
+            suppressions.push(Suppression {
+                span: import.span,
+                rules: import.suppressed_rules.clone(),
+            });
+        }
+    }
     for item in &script.items {
         collect_suppressions(item, &mut suppressions);
     }
@@ -324,20 +331,8 @@ impl AstVisitor for Dispatcher<'_, '_> {
                 crate::rule::NodeRef::Class(class) => facts.enter_class(class),
                 crate::rule::NodeRef::Method(method) => facts.enter_method(method),
                 crate::rule::NodeRef::Field(field) => facts.enter_field(field),
-                crate::rule::NodeRef::Stmt(stmt) => {
-                    if matches!(stmt, Stmt::VarDecl(_) | Stmt::ForEach(_)) {
-                        facts.enter_stmt(stmt);
-                    }
-                }
-                crate::rule::NodeRef::Expr(expr) => {
-                    if matches!(
-                        expr.kind,
-                        groovylint_syntax::ast::ExprKind::New { .. }
-                            | groovylint_syntax::ast::ExprKind::Cast { .. }
-                    ) {
-                        facts.enter_expr(expr);
-                    }
-                }
+                crate::rule::NodeRef::Stmt(stmt) => facts.enter_stmt(stmt),
+                crate::rule::NodeRef::Expr(expr) => facts.enter_expr(expr),
                 _ => {}
             }
         }

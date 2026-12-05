@@ -5,8 +5,9 @@
 //! signatures, local variables, casts, constructor calls, class literals and
 //! supertypes.
 
-use groovylint_core::Severity;
-use groovylint_syntax::ast::{ExprKind, ImportDecl, Item, Script};
+use groovylint_core::{Severity, Span};
+use groovylint_semantics::{FactPlan, FileFacts, ReferenceKind};
+use groovylint_syntax::ast::{ExprKind, Item, Script};
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
 use crate::rule::{
@@ -47,77 +48,164 @@ impl ReferenceSpec {
 }
 
 /// Checks one file for references to a spec's types.
-fn check_script(script: &Script, spec: ReferenceSpec, sink: &mut DiagnosticSink<'_>) {
+fn check_script(
+    script: &Script,
+    spec: ReferenceSpec,
+    facts: Option<&FileFacts>,
+    sink: &mut DiagnosticSink<'_>,
+) {
     let is_jdbc = |path: &str| path.starts_with("java.sql.") || path.starts_with("javax.sql.");
-    let shadowed = script
-        .imports
+    let imports: Vec<(&str, bool, Span)> = facts.map_or_else(
+        || {
+            script
+                .imports
+                .iter()
+                .map(|import| (import.path.as_str(), import.is_static, import.span))
+                .collect()
+        },
+        |facts| {
+            facts
+                .imports
+                .iter()
+                .map(|import| (import.path.as_str(), import.is_static, import.span))
+                .collect()
+        },
+    );
+    let shadowed = imports
         .iter()
-        .any(|import| spec.matches(&import.path) && !is_jdbc(&import.path));
-    let jdbc_import = script
-        .imports
+        .any(|(path, _, _)| matched_import_path(path, spec).is_some() && !is_jdbc(path));
+    let jdbc_import = imports
         .iter()
-        .any(|import| spec.matches(&import.path) && is_jdbc(&import.path));
+        .any(|(path, _, _)| matched_import_path(path, spec).is_some() && is_jdbc(path));
+
     // `CodeNarc` reports the import itself, not only its usages.
-    for import in &script.imports {
-        if let Some(name) = matched_import(import, spec)
-            && (is_jdbc(&import.path) || !shadowed)
+    for (path, _, span) in &imports {
+        if let Some(name) = matched_import_path(path, spec)
+            && (is_jdbc(path) || !shadowed)
         {
-            sink.report(import.span, spec.message(name));
+            sink.report(*span, spec.message(name));
         }
     }
 
-    for reference in crate::rules::types::type_references(script) {
-        if !spec.matches(&reference.name) {
+    let references: Vec<(String, Span)> = if let Some(facts) = facts {
+        facts
+            .references
+            .iter()
+            .filter(|reference| {
+                matches!(
+                    reference.kind,
+                    ReferenceKind::Extends
+                        | ReferenceKind::Implements
+                        | ReferenceKind::FieldType
+                        | ReferenceKind::ReturnType
+                        | ReferenceKind::ParamType
+                        | ReferenceKind::LocalType
+                        | ReferenceKind::New
+                        | ReferenceKind::Cast
+                        | ReferenceKind::ClassLiteral
+                        | ReferenceKind::InstanceOf
+                        | ReferenceKind::QualifiedName
+                        | ReferenceKind::CatchType
+                        | ReferenceKind::ClosureParam
+                )
+            })
+            .map(|reference| (reference.to.clone(), reference.span))
+            .collect()
+    } else {
+        crate::rules::types::type_references(script)
+            .into_iter()
+            .map(|reference| (reference.name.clone(), reference.span))
+            .collect()
+    };
+
+    for (name, span) in references {
+        if !spec.matches(&name) {
             continue;
         }
-        if reference.name.contains('.') && !is_jdbc(&reference.name) {
+        if name.contains('.') && !is_jdbc(&name) {
             continue;
         }
-        if !reference.name.contains('.') && shadowed && !jdbc_import {
+        if !name.contains('.') && shadowed && !jdbc_import {
             continue;
         }
-        sink.report(reference.span, spec.message(&reference.name));
+        sink.report(span, spec.message(&name));
     }
 }
 
-fn matched_import(import: &ImportDecl, spec: ReferenceSpec) -> Option<&str> {
-    let path = import.path.trim_end_matches(".*");
-    if spec.matches(path) {
-        return Some(path);
-    }
-    None
+fn matched_import_path(path: &str, spec: ReferenceSpec) -> Option<&str> {
+    let trimmed = path.trim_end_matches(".*");
+    spec.matches(trimmed).then_some(trimmed)
 }
 
 /// Flags direct references to `java.sql.Connection`.
 pub struct JdbcConnectionReferenceRule;
 
-impl Rule for JdbcConnectionReferenceRule {}
+impl Rule for JdbcConnectionReferenceRule {
+    fn facts(&self) -> Option<FactPlan> {
+        Some(
+            FactPlan::CLASSES
+                .union(FactPlan::IMPORTS)
+                .union(FactPlan::TYPE_REFS),
+        )
+    }
+}
 
 impl FileRule for JdbcConnectionReferenceRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
-        check_script(context.script, ReferenceSpec::CONNECTION, sink);
+        check_script(
+            context.script,
+            ReferenceSpec::CONNECTION,
+            context.facts,
+            sink,
+        );
     }
 }
 
 /// Flags direct references to `java.sql.ResultSet`.
 pub struct JdbcResultSetReferenceRule;
 
-impl Rule for JdbcResultSetReferenceRule {}
+impl Rule for JdbcResultSetReferenceRule {
+    fn facts(&self) -> Option<FactPlan> {
+        Some(
+            FactPlan::CLASSES
+                .union(FactPlan::IMPORTS)
+                .union(FactPlan::TYPE_REFS),
+        )
+    }
+}
 
 impl FileRule for JdbcResultSetReferenceRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
-        check_script(context.script, ReferenceSpec::RESULT_SET, sink);
+        check_script(
+            context.script,
+            ReferenceSpec::RESULT_SET,
+            context.facts,
+            sink,
+        );
     }
 }
 
 /// Flags direct references to `java.sql.Statement` and its subtypes.
 pub struct JdbcStatementReferenceRule;
 
-impl Rule for JdbcStatementReferenceRule {}
+impl Rule for JdbcStatementReferenceRule {
+    fn facts(&self) -> Option<FactPlan> {
+        Some(
+            FactPlan::CLASSES
+                .union(FactPlan::IMPORTS)
+                .union(FactPlan::TYPE_REFS),
+        )
+    }
+}
 
 impl FileRule for JdbcStatementReferenceRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
-        check_script(context.script, ReferenceSpec::STATEMENT, sink);
+        check_script(
+            context.script,
+            ReferenceSpec::STATEMENT,
+            context.facts,
+            sink,
+        );
     }
 }
 
