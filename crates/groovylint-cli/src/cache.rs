@@ -1,36 +1,41 @@
-//! Persistent declaration-symbol cache for architecture analysis.
+//! Persistent declaration/reference cache for architecture analysis.
 //!
-//! The cache stores pure `FileSymbols`, not resolved project state. It is safe to
-//! reuse across runs because resolution is rebuilt by `Project::from_parts`.
-//!
-//! The changed-files set is the invalidation signal for source changes. A full run
-//! always re-parses and replaces the cache; a changed run re-parses selected files
-//! and reuses the other entries.
+//! The cache stores pure per-file facts, not resolved project state. A changed
+//! run re-parses selected files and reuses the cached symbols and references for
+//! the rest, so the project graph is still complete.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use groovylint_arch::FileSymbols;
+use groovylint_arch::{FileReferences, FileSymbols};
 use serde::{Deserialize, Serialize};
 
-const CACHE_VERSION: u32 = 1;
-const FILE_NAME: &str = "symbols-v1.json";
+const CACHE_VERSION: u32 = 2;
+const FILE_NAME: &str = "facts-v2.json";
 
 #[derive(Debug, Deserialize, Serialize)]
 struct CacheFile {
     version: u32,
     symbols: Vec<FileSymbols>,
+    references: Vec<FileReferences>,
 }
 
 /// A cache rooted in a user-selected directory.
 #[derive(Clone, Debug)]
-pub struct SymbolCache {
+pub struct FactCache {
     root: PathBuf,
 }
 
-impl SymbolCache {
+/// Cached facts for one project.
+#[derive(Debug, Default)]
+pub struct CachedFacts {
+    pub symbols: BTreeMap<PathBuf, FileSymbols>,
+    pub references: BTreeMap<PathBuf, FileReferences>,
+}
+
+impl FactCache {
     #[must_use]
     pub fn new(root: PathBuf) -> Self {
         Self { root }
@@ -40,34 +45,43 @@ impl SymbolCache {
         self.root.join(FILE_NAME)
     }
 
-    /// Loads cached symbols. Missing, corrupt, or version-mismatched files are
-    /// treated as a cache miss, not as a fatal error.
+    /// Loads cached facts. Missing, corrupt, or version-mismatched files are a
+    /// cache miss, not a fatal error.
     #[must_use]
-    pub fn load(&self) -> BTreeMap<PathBuf, FileSymbols> {
+    pub fn load(&self) -> CachedFacts {
         let path = self.path();
         let Ok(text) = fs::read_to_string(&path) else {
-            return BTreeMap::new();
+            return CachedFacts::default();
         };
         let Ok(file) = serde_json::from_str::<CacheFile>(&text) else {
-            eprintln!("warning: ignoring corrupt symbol cache {}", path.display());
-            return BTreeMap::new();
+            eprintln!("warning: ignoring corrupt fact cache {}", path.display());
+            return CachedFacts::default();
         };
         if file.version != CACHE_VERSION {
-            return BTreeMap::new();
+            return CachedFacts::default();
         }
-        file.symbols
-            .into_iter()
-            .map(|symbols| (symbols.path.clone(), symbols))
-            .collect()
+        CachedFacts {
+            symbols: file
+                .symbols
+                .into_iter()
+                .map(|symbols| (symbols.path.clone(), symbols))
+                .collect(),
+            references: file
+                .references
+                .into_iter()
+                .map(|references| (references.path.clone(), references))
+                .collect(),
+        }
     }
 
     /// Writes the cache atomically.
-    pub fn save(&self, symbols: Vec<FileSymbols>) -> Result<()> {
+    pub fn save(&self, symbols: Vec<FileSymbols>, references: Vec<FileReferences>) -> Result<()> {
         fs::create_dir_all(&self.root)
             .with_context(|| format!("failed to create cache {}", self.root.display()))?;
         let file = CacheFile {
             version: CACHE_VERSION,
             symbols,
+            references,
         };
         let text = serde_json::to_string(&file)?;
         let path = self.path();

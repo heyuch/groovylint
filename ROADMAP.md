@@ -346,11 +346,11 @@ Unified-run tasks:
 - [x] Define changed-files semantics: build a full `FileSymbols` index (modules,
   classes, roles), collect full reference edges only for changed sources, and
   build `Project` with `from_parts`; reports are filtered to the selected files.
-- [x] Add a persistent declaration-symbol cache (`--cache-dir`) with changed-file
-  reuse and build-file invalidation.
-- [ ] Add reference caching/stats/eviction, explicit local/global rule
-  classification with skipped-rule warnings, and full-check triggers for all
-  module metadata changes. A cold run still parses every file.
+- [x] Add a persistent symbol/reference cache (`--cache-dir`, `facts-v2.json`)
+  with changed-file reuse, a complete cached graph, and build-file invalidation.
+- [ ] Add cache stats/eviction, explicit local/global rule classification with
+  skipped-rule warnings, and full-check triggers for all module metadata changes.
+  A cold run still parses every file.
 - [x] Add combined output tests: identical findings to separate runs and baseline
   integration.
 - [ ] Add an explicit one-parse and deterministic-thread-count test.

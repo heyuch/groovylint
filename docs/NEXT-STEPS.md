@@ -11,9 +11,9 @@ Last updated after the `groovylint-semantics` extraction.
 - Fact identity foundation: `ClassId`, duplicate-FQN-safe `Project.class_ids`,
   `FileSymbols` / `FileReferences`, `FactPlan::SYMBOLS` / `REFERENCES`,
   `Project::from_parts`, method parameter-type IDs, and changed-scoped baseline.
-- Persistent declaration-symbol cache (`--cache-dir`, `symbols-v1.json`): a
-  changed run reuses symbols for unchanged files and parses only changed files.
-  Build-file changes invalidate the cache.
+- Persistent fact cache (`--cache-dir`, `facts-v2.json`): a changed run reuses
+  symbols and references for unchanged files, parses only changed files, and
+  still builds a complete project graph. Build-file changes invalidate the cache.
 - `crates/groovylint-semantics` added: `facts.rs` (from `groovylint-arch`) and
   `cfg.rs` (from `groovylint-analysis`). Dependency direction is now
   `core ← syntax ← semantics ← {analysis, arch} ← rules ← cli`;
@@ -122,9 +122,9 @@ cargo test -p groovylint-rules --test codenarc_fixtures
       The persistent all-file symbol index/cache is still pending.
 - [ ] Measure whether a declaration-only pass can avoid full AST parsing; until
       then it saves reference collection but still parses every file.
-- [x] Persistent declaration-symbol cache with changed-file reuse and build-file
-      invalidation. Reference caching and cache statistics/eviction are still
-      pending.
+- [x] Persistent symbol/reference cache with changed-file reuse, a complete
+      cached graph, and build-file invalidation. Cache statistics/eviction and
+      reference invalidation by dependency are still pending.
 
 ## P3 — plugin / meta
 

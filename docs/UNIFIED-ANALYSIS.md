@@ -328,10 +328,11 @@ pass (`FileSymbols`) and collects references only for selected files, then build
 `Project::from_parts`. Reports are filtered to the selected files, and baseline
 stale accounting is scoped to those files.
 
-A declaration-symbol cache is now available with `--cache-dir`. A cold run writes
-`symbols-v1.json`; a later changed run parses only selected files and reuses the
-cached `FileSymbols` for the rest. Build-file changes bypass the cache. Reference
-caching and local/global rule metadata remain pending.
+A fact cache is now available with `--cache-dir`. A cold run writes
+`facts-v2.json`; a later changed run parses only selected files and reuses cached
+`FileSymbols` and `FileReferences` for the rest, so the project graph stays
+complete. Build-file changes bypass the cache. Local/global rule metadata and
+cache eviction remain pending.
 
 Implementation order:
 

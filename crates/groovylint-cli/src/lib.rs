@@ -326,17 +326,21 @@ fn collect_analysis(
     let cache = request
         .cache_dir
         .as_ref()
-        .map(|path| cache::SymbolCache::new(cache::normalize_dir(path)));
+        .map(|path| cache::FactCache::new(cache::normalize_dir(path)));
     let cached = if build_changed {
-        BTreeMap::new()
+        cache::CachedFacts::default()
     } else {
         cache
             .as_ref()
-            .map_or_else(BTreeMap::new, cache::SymbolCache::load)
+            .map_or_else(cache::CachedFacts::default, cache::FactCache::load)
     };
     let parse_files: Vec<PathBuf> = files
         .iter()
-        .filter(|path| selected_set.contains(*path) || !cached.contains_key(*path))
+        .filter(|path| {
+            selected_set.contains(*path)
+                || !cached.symbols.contains_key(*path)
+                || !cached.references.contains_key(*path)
+        })
         .cloned()
         .collect();
 
@@ -370,7 +374,7 @@ fn collect_analysis(
         .collect();
     let mut symbols = Vec::with_capacity(files.len());
     for path in &files {
-        if let Some(cached) = cached.get(path)
+        if let Some(cached) = cached.symbols.get(path)
             && !selected_set.contains(path)
         {
             symbols.push(cached.clone());
@@ -380,19 +384,22 @@ fn collect_analysis(
             symbols.push(facts.symbols());
         }
     }
-    let facts: Vec<_> = outcomes_by_path
-        .values()
-        .filter_map(|outcome| outcome.facts.clone())
-        .collect();
-    let references: Vec<_> = facts
-        .iter()
-        .filter(|facts| selected_set.contains(&facts.path))
-        .map(groovylint_arch::FileFacts::reference_facts)
-        .collect();
+    let mut references = Vec::with_capacity(files.len());
+    for path in &files {
+        if let Some(cached) = cached.references.get(path)
+            && !selected_set.contains(path)
+        {
+            references.push(cached.clone());
+        } else if let Some(outcome) = outcomes_by_path.get(path)
+            && let Some(facts) = &outcome.facts
+        {
+            references.push(facts.reference_facts());
+        }
+    }
     if let Some(cache) = &cache
-        && let Err(error) = cache.save(symbols.clone())
+        && let Err(error) = cache.save(symbols.clone(), references.clone())
     {
-        eprintln!("warning: failed to write symbol cache: {error:#}");
+        eprintln!("warning: failed to write fact cache: {error:#}");
     }
     let mut by_path: BTreeMap<PathBuf, FileReport> = outcomes_by_path
         .into_values()
