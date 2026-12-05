@@ -42,16 +42,21 @@ Effect on CodeNarc rules:
 - `FactPlan::CONTAINERS` and `FileFacts.collections` expose list/map spans;
   `ContainerIndex` now lives in `groovylint-semantics` and `Indentation` consumes
   it through `FileContext.facts`.
-- The fact cache format changed again; `CACHE_VERSION` moved to 5 and the cache
-  file is now `facts-v5.json`.
+- `FieldFact.initializer` now carries the compact call shape of a field
+  initializer. `MultipleLoggers`, `LoggerWithWrongModifiers` and
+  `LoggerForDifferentClass` are FileRules consuming that shape from
+  `ClassFact.fields`.
+- The fact cache format changed again; `CACHE_VERSION` moved to 6 and the cache
+  file is now `facts-v6.json`.
 - The first consumers are covered by engine-level tests proving that facts are
   collected without an external facts plan.
 - AST/token rules still do not receive facts because the collector finishes
   after the shared AST traversal.
 
 This is safe for parity and gives the semantics layer an opt-in path without
-making fact collection mandatory. Remaining migrations: logger/date resolution and a project-level type index for
-`ImplementationAsType`. The local `ContainerIndex` migration is complete.
+making fact collection mandatory. Remaining migrations: date resolution and a project-level type index for
+`ImplementationAsType`. The local `ContainerIndex` and logger migrations are
+complete.
 
 ## Remaining differences by kind
 
@@ -132,8 +137,10 @@ annotations before imports, try resources, empty statements) are fixed.
 
 - `MissingOverrideAnnotation` resolves superclasses, interfaces, nested classes
   and anonymous classes through a file-level `TypeIndex` built from `FileFacts`.
-- JDBC reference rules now consume `ImportFact` and `ReferenceFact`; the
-  duplicate local type-reference walker is removed from their path.
+- JDBC reference rules consume `ImportFact` and `ReferenceFact`; the duplicate
+  local type-reference walker is removed from their path.
+- Logger rules consume `FieldFact.initializer`; their AST/ClassStack setup was
+  replaced by FileFacts class/field traversal.
 - `ImplementationAsType` cannot progress on the harvested fixtures because
   they contain only `$badType`; the rule still needs a real type/interface
   index for future fixtures.

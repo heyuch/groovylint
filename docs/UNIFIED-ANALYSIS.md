@@ -88,8 +88,10 @@ Fact reference coverage now includes class literals, `instanceof`, qualified
 names, catch types, closure parameters and script-level declarations. Imports
 also carry `suppressed_rules`. `FactPlan::CONTAINERS` and
 `FileFacts.collections` feed the shared `ContainerIndex`; `Indentation` is the
-first container consumer. Because the serialized fact format changed, the
-architecture cache version is now 5 (`facts-v5.json`).
+first container consumer. `FieldFact.initializer` carries a compact call shape
+for initializer-driven rules; the multiple/logger-modifier/different-class
+logger rules consume it. Because the serialized fact format changed, the
+architecture cache version is now 6 (`facts-v6.json`).
 
 ## 3. CLI shape
 
