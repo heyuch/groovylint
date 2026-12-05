@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 
 use groovylint_core::Span;
 
-use crate::facts::{ClassFact, FileFacts, ImportFact, ReferenceKind};
+use crate::facts::{
+    ClassFact, ClassId, FactPlan, FileFacts, FileReferences, FileSymbols, ImportFact,
+    ReferenceFact, ReferenceKind,
+};
 
 /// A Gradle module (or a directory-derived module when no build file exists).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -32,7 +35,13 @@ pub struct Project {
     pub root: PathBuf,
     pub modules: BTreeMap<String, ModuleFact>,
     pub packages: BTreeSet<String>,
+    /// All class declarations, keyed by identity. Duplicate FQNs in different
+    /// modules remain separate here.
+    pub class_ids: BTreeMap<ClassId, ClassFact>,
+    /// Unique FQN view kept for compatibility with older rule code.
     pub classes: BTreeMap<String, ClassFact>,
+    /// FQNs that occur in more than one module; callers must use `class_by_id`.
+    pub ambiguous_classes: BTreeSet<String>,
     pub edges: Vec<Edge>,
     pub files: BTreeMap<PathBuf, FileFacts>,
     /// Package to module, resolved once: a package is looked up for every edge a
@@ -44,7 +53,41 @@ pub struct Project {
 impl Project {
     /// Builds an index from already-extracted file facts.
     #[must_use]
+    #[allow(clippy::needless_pass_by_value)]
     pub fn new(root: &Path, files: Vec<FileFacts>) -> Self {
+        let symbols = files.iter().map(FileFacts::symbols).collect();
+        let references = files.iter().map(FileFacts::reference_facts).collect();
+        Self::from_parts(root, symbols, references)
+    }
+
+    /// Builds an index from all declaration symbols plus a possibly smaller set
+    /// of reference facts (the changed-files fast path).
+    #[must_use]
+    pub fn from_parts(
+        root: &Path,
+        symbols: Vec<FileSymbols>,
+        references: Vec<FileReferences>,
+    ) -> Self {
+        let mut references: BTreeMap<PathBuf, Vec<ReferenceFact>> = references
+            .into_iter()
+            .map(|file| (file.path, file.references))
+            .collect();
+        let files: Vec<FileFacts> = symbols
+            .into_iter()
+            .map(|symbols| FileFacts {
+                path: symbols.path.clone(),
+                module: symbols.module,
+                package: symbols.package,
+                plan: FactPlan::all(),
+                imports: symbols.imports,
+                classes: symbols.classes,
+                references: references.remove(&symbols.path).unwrap_or_default(),
+            })
+            .collect();
+        Self::from_files(root, files)
+    }
+
+    fn from_files(root: &Path, files: Vec<FileFacts>) -> Self {
         let mut project = Self {
             root: root.to_path_buf(),
             ..Self::default()
@@ -58,7 +101,16 @@ impl Project {
                         .clone()
                         .unwrap_or_else(|| "(default)".to_string()),
                 );
-                project.classes.insert(class.fqn.clone(), class.clone());
+                project.class_ids.insert(class.id(), class.clone());
+                if project.ambiguous_classes.contains(&class.fqn) {
+                    continue;
+                }
+                if project.classes.contains_key(&class.fqn) {
+                    project.classes.remove(&class.fqn);
+                    project.ambiguous_classes.insert(class.fqn.clone());
+                } else {
+                    project.classes.insert(class.fqn.clone(), class.clone());
+                }
             }
         }
         for class in project.classes.values() {
@@ -226,6 +278,30 @@ impl Project {
                 children: BTreeSet::new(),
             },
         );
+    }
+
+    /// Returns all declarations for an FQN, including same-named classes in
+    /// different modules.
+    pub fn classes_by_fqn<'a>(&'a self, fqn: &str) -> impl Iterator<Item = &'a ClassFact> {
+        self.class_ids
+            .iter()
+            .filter(move |(id, _)| id.fqn == fqn)
+            .map(|(_, class)| class)
+    }
+
+    /// Returns a class by identity, disambiguating duplicate FQNs.
+    #[must_use]
+    pub fn class_by_id(&self, id: &ClassId) -> Option<&ClassFact> {
+        self.class_ids.get(id)
+    }
+
+    /// Returns the source path for a class identity.
+    #[must_use]
+    pub fn path_for_class_id(&self, id: &ClassId) -> Option<&Path> {
+        self.files.values().find_map(|file| {
+            (file.module == id.module && file.classes.iter().any(|class| class.fqn == id.fqn))
+                .then_some(file.path.as_path())
+        })
     }
 
     /// Returns the class's module id.

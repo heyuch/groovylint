@@ -190,11 +190,18 @@ fn run_request(request: &AnalysisRequest) -> Result<ExitCode> {
         reports.retain(|report| !report.diagnostics.is_empty());
     }
 
+    let scope = request.changed.requested().then(|| {
+        reports
+            .iter()
+            .map(|report| relative_path(report.source.path(), &root))
+            .collect::<std::collections::BTreeSet<_>>()
+    });
     let baseline_stats = apply_baseline_option(
         &mut reports,
         &root,
         request.baseline.as_deref(),
         request.show_baselined,
+        scope.as_ref(),
     )?;
 
     let summary = summarize(&reports);
@@ -268,11 +275,27 @@ fn collect_analysis(
     };
 
     let root = project_root(&request.paths);
-    let (files, filter) = select_files(&request.paths, &request.changed, &request.exclude)?;
-    let files: Vec<PathBuf> = files
+    let changed_requested = request.changed.requested();
+    let (selected, filter) = select_files(&request.paths, &request.changed, &request.exclude)?;
+    let selected: Vec<PathBuf> = selected
         .into_iter()
         .map(|path| fs::canonicalize(&path).unwrap_or(path))
         .collect();
+    let selected_set: std::collections::BTreeSet<PathBuf> = selected.iter().cloned().collect();
+    let files: Vec<PathBuf> = if arch.is_some() && changed_requested {
+        // Architecture needs the full symbol universe. Only the selected files get
+        // full reference facts; the rest are declaration-only.
+        let (all, _) = select_files(
+            &request.paths,
+            &changed::ChangedArgs::default(),
+            &request.exclude,
+        )?;
+        all.into_iter()
+            .map(|path| fs::canonicalize(&path).unwrap_or(path))
+            .collect()
+    } else {
+        selected.clone()
+    };
     if files.is_empty() {
         return Ok((Vec::new(), root, filter));
     }
@@ -315,8 +338,18 @@ fn collect_analysis(
         .iter()
         .filter_map(|outcome| outcome.facts.clone())
         .collect();
+    let symbols: Vec<_> = facts
+        .iter()
+        .map(groovylint_arch::FileFacts::symbols)
+        .collect();
+    let references: Vec<_> = facts
+        .iter()
+        .filter(|facts| selected_set.contains(&facts.path))
+        .map(groovylint_arch::FileFacts::reference_facts)
+        .collect();
     let mut by_path: std::collections::BTreeMap<PathBuf, FileReport> = outcomes
         .into_iter()
+        .filter(|outcome| selected_set.contains(outcome.source.path()))
         .map(|outcome| {
             (
                 outcome.source.path().to_path_buf(),
@@ -328,8 +361,11 @@ fn collect_analysis(
         })
         .collect();
     if let Some(config) = arch.as_ref() {
-        let project = groovylint_arch::Project::new(&root, facts);
+        let project = groovylint_arch::Project::from_parts(&root, symbols, references);
         for finding in groovylint_arch::check(config, &project) {
+            if changed_requested && !selected_set.contains(&finding.path) {
+                continue;
+            }
             let severity = finding.severity;
             let mut diagnostic =
                 Diagnostic::new(finding.rule, severity, finding.message, finding.span)
@@ -370,6 +406,7 @@ fn apply_baseline(
     root: &Path,
     baseline: &baseline::Baseline,
     show_baselined: bool,
+    scope: Option<&std::collections::BTreeSet<String>>,
 ) -> baseline::FilterStats {
     let mut items = Vec::new();
     for (report_index, report) in reports.iter().enumerate() {
@@ -386,7 +423,7 @@ fn apply_baseline(
             });
         }
     }
-    let (new, accepted, stats) = baseline::filter_keep(baseline, items);
+    let (new, accepted, stats) = baseline::filter_keep_scoped(baseline, items, scope);
     let keep: std::collections::BTreeSet<_> = if show_baselined {
         new.into_iter().chain(accepted).collect()
     } else {
@@ -408,12 +445,13 @@ fn apply_baseline_option(
     root: &Path,
     path: Option<&Path>,
     show_baselined: bool,
+    scope: Option<&std::collections::BTreeSet<String>>,
 ) -> Result<Option<baseline::FilterStats>> {
     let Some(path) = path else {
         return Ok(None);
     };
     let baseline = baseline::Baseline::load(path)?;
-    let stats = apply_baseline(reports, root, &baseline, show_baselined);
+    let stats = apply_baseline(reports, root, &baseline, show_baselined, scope);
     eprintln!(
         "baseline: {} accepted, {} new, {} stale",
         stats.matched, stats.new, stats.stale

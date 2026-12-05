@@ -263,15 +263,18 @@ single source span.
   see declared types, imports, `new`, casts, annotations, and type references.
 - **Best-effort name resolution.** Static imports, nested class spelling, and
   ambiguous wildcard imports are simplified.
-- **No baseline.** `severity` works; a baseline file and `arch lint-config` /
-  `arch doctor` are not implemented yet.
+- **Baseline phase 1 is implemented.** JSONL, fingerprints, `--baseline`,
+  `init/update/verify`, and changed-scoped stale accounting exist; `baseline
+  accept/move`, CI wiring, and stable owner/module-pair keys remain pending.
+- **`arch lint-config` / `arch doctor` are not implemented yet.**
 - **Structure groups are one level deep.** Direct child modules are bound; nested
   groups and the `all.` role scope are still open.
 - **Unmodelled modules are warnings.** They are visible but not yet baseline-aware.
-- **Changed-files architecture is not complete.** The current changed mode passes
-  only changed files to the project index. Use full discovery and report-side
-  filtering until `SymbolFacts + changed references` lands; see
-  [`UNIFIED-ANALYSIS.md`](UNIFIED-ANALYSIS.md) §9.
+- **Changed-files architecture is only partially optimized.** A full
+  `FileSymbols` pass and changed-only reference pass now feed
+  `Project::from_parts`, and reports are filtered to selected files. A cold run
+  still parses every file; persistent symbol caches and explicit global-rule
+  skipping are pending. See [`UNIFIED-ANALYSIS.md`](UNIFIED-ANALYSIS.md) §9.
 - **Structure targets are module-only.** External libraries remain package/class
   `notDependOn` rules; they are not part of a group.
 - **No export/opens model.** A role boundary is expressed by omission from `depends`;

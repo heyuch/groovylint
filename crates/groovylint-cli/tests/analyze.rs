@@ -155,3 +155,102 @@ fn analyze_arch_with_baseline_accepts_existing_findings() {
         .expect("shown");
     assert!(shown.status.success(), "{shown:?}");
 }
+
+#[test]
+fn changed_files_architecture_uses_full_symbols_but_reports_only_changed() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let changed_list = temp.path().join("changed.txt");
+    let root = fixture();
+    let policy_api =
+        root.join("policy/policy-api/src/main/groovy/com/acme/policy/api/PolicyApi.groovy");
+    fs::write(&changed_list, format!("{}\n", policy_api.display())).expect("changed list");
+    let config = root.join("architecture.toml");
+
+    let full = binary()
+        .args([
+            "arch",
+            "--config",
+            config.to_str().expect("config"),
+            "--format",
+            "json",
+        ])
+        .arg(&root)
+        .output()
+        .expect("full arch");
+    let changed = binary()
+        .args([
+            "arch",
+            "--config",
+            config.to_str().expect("config"),
+            "--changed-files",
+            changed_list.to_str().expect("changed list"),
+            "--format",
+            "json",
+        ])
+        .arg(&root)
+        .output()
+        .expect("changed arch");
+    assert_eq!(changed.status.code(), Some(1));
+    let full_json: serde_json::Value = serde_json::from_slice(&full.stdout).expect("full json");
+    let changed_json: serde_json::Value =
+        serde_json::from_slice(&changed.stdout).expect("changed json");
+    let full_rule = full_json["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .flat_map(|file| file["diagnostics"].as_array().expect("diagnostics"))
+        .find(|diagnostic| {
+            diagnostic["rule"] == "structure:biz"
+                && diagnostic["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("PolicyApi"))
+        })
+        .expect("full PolicyApi finding");
+    let changed_rule = changed_json["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .flat_map(|file| file["diagnostics"].as_array().expect("diagnostics"))
+        .find(|diagnostic| diagnostic["rule"] == "structure:biz")
+        .expect("changed PolicyApi finding");
+    assert_eq!(full_rule["message"], changed_rule["message"]);
+}
+
+#[test]
+fn changed_files_baseline_does_not_mark_unchanged_entries_stale() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let baseline = temp.path().join("baseline.jsonl");
+    let changed_list = temp.path().join("changed.txt");
+    let root = fixture();
+    let config = root.join("architecture.toml");
+    let policy_api =
+        root.join("policy/policy-api/src/main/groovy/com/acme/policy/api/PolicyApi.groovy");
+    fs::write(&changed_list, format!("{}\n", policy_api.display())).expect("changed list");
+    let init = binary()
+        .args([
+            "baseline",
+            "init",
+            "--file",
+            baseline.to_str().expect("baseline"),
+            "--arch-config",
+            config.to_str().expect("config"),
+        ])
+        .arg(&root)
+        .output()
+        .expect("init");
+    assert!(init.status.success(), "{init:?}");
+    let check = binary()
+        .args([
+            "arch",
+            "--config",
+            config.to_str().expect("config"),
+            "--changed-files",
+            changed_list.to_str().expect("changed list"),
+            "--baseline",
+            baseline.to_str().expect("baseline"),
+        ])
+        .arg(&root)
+        .output()
+        .expect("changed baseline");
+    assert!(check.status.success(), "{check:?}");
+}

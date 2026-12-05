@@ -343,12 +343,12 @@ Unified-run tasks:
   the same pipeline.
 - [x] Merge diagnostics from all analyzers, apply baseline once, sort
   deterministically, and emit one report and exit code.
-- [ ] Define changed-files semantics: build a full `SymbolFacts` index (modules,
+- [x] Define changed-files semantics: build a full `FileSymbols` index (modules,
   classes, roles), collect full reference edges only for changed sources, and
-  run global rules on the full graph or explicitly skip them with a warning.
-  Add a `--report-changed-only` mode (full graph, filter findings) as the safe
-  default; never build the module graph from only changed files. Treat
-  build/module metadata changes as full-check triggers.
+  build `Project` with `from_parts`; reports are filtered to the selected files.
+- [ ] Add persistent symbol/reference caches, explicit local/global rule
+  classification with skipped-rule warnings, and build/module metadata full-check
+  triggers. Without these, a cold changed run still parses every file.
 - [x] Add combined output tests: identical findings to separate runs and baseline
   integration.
 - [ ] Add an explicit one-parse and deterministic-thread-count test.

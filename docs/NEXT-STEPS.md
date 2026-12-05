@@ -8,6 +8,9 @@ Last updated after the `groovylint-semantics` extraction.
 
 ## Done recently
 
+- Fact identity foundation: `ClassId`, duplicate-FQN-safe `Project.class_ids`,
+  `FileSymbols` / `FileReferences`, `FactPlan::SYMBOLS` / `REFERENCES`,
+  `Project::from_parts`, method parameter-type IDs, and changed-scoped baseline.
 - `crates/groovylint-semantics` added: `facts.rs` (from `groovylint-arch`) and
   `cfg.rs` (from `groovylint-analysis`). Dependency direction is now
   `core ← syntax ← semantics ← {analysis, arch} ← rules ← cli`;
@@ -29,17 +32,15 @@ cargo test -p groovylint-rules --test codenarc_fixtures
 
 ## P0 — correctness: architecture in changed-files mode
 
-- [ ] `analyze` must build the arch project from the **full** file set; the
-      changed set may only filter what is *reported*.
-      Today `crates/groovylint-cli/src/lib.rs:271` applies the changed filter and
-      `:331` builds `Project::new(&root, facts)` from those facts, so the graph is
-      truncated: classes outside the changed set are missing and internal
-      references degrade to external symbols.
-      Acceptance: with the same ruleset, a file gets the same arch findings
-      whether it is checked alone or as part of a full run.
-- [ ] Update the stale paragraph in `docs/CHANGED-FILES.md` ("Not covered" says
-      architecture rules ignore the filter — after unified analysis they no
-      longer do; the graph is built from the filtered set).
+- [x] `analyze` builds the arch project from the **full** symbol set; the
+      changed set selects full reference facts and report filtering. The project
+      is assembled with `Project::from_parts(&root, symbols, references)`.
+      Acceptance is covered by
+      `crates/groovylint-cli/tests/analyze.rs::changed_files_architecture_uses_full_symbols_but_reports_only_changed`.
+- [x] Update the changed-files documentation and add changed-scoped baseline
+      accounting: baseline entries for unchanged files are not stale. See
+      `changed_files_baseline_does_not_mark_unchanged_entries_stale` and
+      [`docs/UNIFIED-ANALYSIS.md`](UNIFIED-ANALYSIS.md) §9.
 
 ## P0 — measurement before any caching work
 
@@ -53,7 +54,8 @@ cargo test -p groovylint-rules --test codenarc_fixtures
 
 - [ ] Add scoped symbol facts to `groovylint-semantics`: declarations with span,
       references with read/write, shadowing, closure parameters and implicit
-      `it`, import bindings.
+      `it`, import bindings. The file-level `FileSymbols`/`FileReferences`
+      split exists; the scoped layer is still pending.
 - [ ] Expose them to rules through `FileContext` (`crates/groovylint-rules/src/rule.rs:179`),
       which today carries only `source/script/tokens` — rules cannot see facts at
       all, not even their own file's.
@@ -67,17 +69,17 @@ cargo test -p groovylint-rules --test codenarc_fixtures
 
 ## P1 — fact hygiene
 
-- [ ] `AnnotationFact.qualified` is written back into facts while building the
-      index (`crates/groovylint-arch/src/project.rs:193`). Facts must be a pure
-      function of file content + module id, otherwise the same file has different
-      facts depending on which subset was indexed. Split a `Resolution` layer
-      (site → resolved FQN) out of the fact structs.
-- [ ] `Project::new` indexes classes by bare FQN (`project.rs:57`), so same-named
-      classes in different modules silently overwrite each other. Key by
-      `(module, fqn)` or keep duplicates and disambiguate at query time.
-- [ ] `MethodFact::id()` uses `owner#name/arity` (`crates/groovylint-semantics/src/facts.rs`),
-      which collides for same-arity overloads. Add parameter types before any
-      call-site facts rely on it.
+- [~] `AnnotationFact.qualified` resolution is kept out of raw `FileFacts`:
+      `Project` resolves it on its own view, and
+      `raw_file_facts_are_not_mutated_by_project_resolution` covers the invariant.
+      The resolved view still lives beside `ClassFact`; a first-class
+      `ResolvedClassFact` is pending if callers need the separation explicitly.
+- [x] `Project` keys all declarations by `(module, fqn)` (`class_ids` /
+      `ClassId`), keeps a unique-FQN compatibility view, and exposes
+      `ambiguous_classes` plus `class_by_id`. Same-named classes no longer
+      overwrite each other.
+- [x] `MethodFact::id()` includes written parameter types, and `parameter_types`
+      is part of the fact. Same-arity overloads no longer collide.
 
 ## P2 — CONTROL layer (per-method CFG for rules)
 
@@ -110,12 +112,11 @@ cargo test -p groovylint-rules --test codenarc_fixtures
       `Acyclic`, `Counts`, `Exist`, `Children`, `class-in-package` quantify over
       the node universe (`crates/groovylint-arch/src/model.rs:320`) and are wrong
       on a partial graph — skip them explicitly with a warning, or run full.
-- [ ] Tier 1 declaration index: a facts projection with only identity +
-      declarations (`FactPlan` DECLARATIONS bits), complete over the project,
-      used for name resolution. Tier 2 (full facts including references) stays
-      restricted to reported files. Open question: can Tier 1 avoid building an
-      AST at all? If not, it saves only the reference collection and the whole
-      changed-files optimization is much smaller than assumed.
+- [x] Tier 1 declaration index foundation: `FileSymbols` / `FileReferences`,
+      `FactPlan::SYMBOLS` / `REFERENCES`, and `Project::from_parts` exist.
+      The persistent all-file symbol index/cache is still pending.
+- [ ] Measure whether a declaration-only pass can avoid full AST parsing; until
+      then it saves reference collection but still parses every file.
 
 ## P3 — plugin / meta
 

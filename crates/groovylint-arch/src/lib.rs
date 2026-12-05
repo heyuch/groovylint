@@ -35,8 +35,9 @@ pub use eval::{ArchFinding, check};
 // path for "everything the architecture engine produces and consumes".
 pub use groovylint_semantics::facts;
 pub use groovylint_semantics::facts::{
-    ClassFact, FactCollector, FactPlan, FieldFact, FileFacts, ImportFact, MethodFact,
-    ReferenceKind, collect, module_for,
+    ClassFact, ClassId, FactCollector, FactPlan, FieldFact, FieldId, FileFacts, FileReferences,
+    FileSymbols, ImportFact, MethodFact, MethodId, ReferenceFact, ReferenceKind, collect,
+    module_for,
 };
 pub use model::{
     AnnotationArgument, ArchConfig, ClassKind, ClassPredicate, ClassTarget, ConstantSpec,

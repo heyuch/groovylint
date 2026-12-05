@@ -8,6 +8,41 @@ use groovylint_syntax::ast::{
     MethodDecl, Script, Stmt,
 };
 
+/// Identity of a class declaration in the project.
+///
+/// A bare FQN is not unique: the same class name can exist in two modules (and
+/// in generated/source overlap). The module is part of the identity.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct ClassId {
+    pub module: String,
+    pub fqn: String,
+}
+
+impl ClassId {
+    #[must_use]
+    pub fn new(module: impl Into<String>, fqn: impl Into<String>) -> Self {
+        Self {
+            module: module.into(),
+            fqn: fqn.into(),
+        }
+    }
+}
+
+/// Identity of a method declaration, including written parameter types.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct MethodId {
+    pub class: ClassId,
+    pub name: String,
+    pub parameter_types: Vec<String>,
+}
+
+/// Identity of a field declaration.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct FieldId {
+    pub class: ClassId,
+    pub name: String,
+}
+
 /// Which fact categories an analysis needs.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct FactPlan(u16);
@@ -20,6 +55,17 @@ impl FactPlan {
     pub const ANNOTATIONS: Self = Self(1 << 4);
     pub const TYPE_REFS: Self = Self(1 << 5);
     pub const PARAMS: Self = Self(1 << 6);
+
+    /// Declaration facts needed to answer "what is this symbol?".
+    pub const DECLARATIONS: Self = Self(
+        Self::CLASSES.0 | Self::METHODS.0 | Self::FIELDS.0 | Self::ANNOTATIONS.0 | Self::PARAMS.0,
+    );
+
+    /// Full symbol pass: declarations plus imports for name resolution.
+    pub const SYMBOLS: Self = Self(Self::IMPORTS.0 | Self::DECLARATIONS.0);
+
+    /// Reference facts; this is the expensive, changed-only part.
+    pub const REFERENCES: Self = Self::TYPE_REFS;
 
     #[must_use]
     pub const fn all() -> Self {
@@ -127,13 +173,31 @@ pub struct MethodFact {
     pub annotations: Vec<AnnotationFact>,
     pub modifiers: Vec<String>,
     pub parameters: Vec<ParameterFact>,
+    /// Written parameter types, used to distinguish overloads with the same arity.
+    ///
+    /// `def` parameters use `<untyped>`.
+    pub parameter_types: Vec<String>,
     pub span: Span,
 }
 
 impl MethodFact {
     #[must_use]
     pub fn id(&self) -> String {
-        format!("{}#{}/{}", self.owner, self.name, self.parameters.len())
+        format!(
+            "{}#{}({})",
+            self.owner,
+            self.name,
+            self.parameter_types.join(",")
+        )
+    }
+
+    #[must_use]
+    pub fn method_id(&self, module: &str) -> MethodId {
+        MethodId {
+            class: ClassId::new(module, self.owner.clone()),
+            name: self.name.clone(),
+            parameter_types: self.parameter_types.clone(),
+        }
     }
 }
 
@@ -161,6 +225,13 @@ pub struct ClassFact {
     pub methods: Vec<MethodFact>,
     pub fields: Vec<FieldFact>,
     pub span: Span,
+}
+
+impl ClassFact {
+    #[must_use]
+    pub fn id(&self) -> ClassId {
+        ClassId::new(self.module.clone(), self.fqn.clone())
+    }
 }
 
 /// A written type reference from a class.
@@ -197,6 +268,48 @@ pub struct FileFacts {
     pub imports: Vec<ImportFact>,
     pub classes: Vec<ClassFact>,
     pub references: Vec<ReferenceFact>,
+}
+
+/// Pure declaration facts for one file.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FileSymbols {
+    pub path: PathBuf,
+    pub module: String,
+    pub package: Option<String>,
+    pub imports: Vec<ImportFact>,
+    pub classes: Vec<ClassFact>,
+}
+
+/// Pure reference facts for one file.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FileReferences {
+    pub path: PathBuf,
+    pub module: String,
+    pub references: Vec<ReferenceFact>,
+}
+
+impl FileFacts {
+    /// Projects the declaration part of this file.
+    #[must_use]
+    pub fn symbols(&self) -> FileSymbols {
+        FileSymbols {
+            path: self.path.clone(),
+            module: self.module.clone(),
+            package: self.package.clone(),
+            imports: self.imports.clone(),
+            classes: self.classes.clone(),
+        }
+    }
+
+    /// Projects the reference part of this file.
+    #[must_use]
+    pub fn reference_facts(&self) -> FileReferences {
+        FileReferences {
+            path: self.path.clone(),
+            module: self.module.clone(),
+            references: self.references.clone(),
+        }
+    }
 }
 
 /// Event-driven fact collector used by the single AST traversal.
@@ -552,6 +665,16 @@ impl FactCollector {
                 Vec::new()
             },
             modifiers: method_modifiers(method),
+            parameter_types: method
+                .params
+                .iter()
+                .map(|param| {
+                    param
+                        .type_name
+                        .clone()
+                        .unwrap_or_else(|| "<untyped>".to_string())
+                })
+                .collect(),
             parameters,
             span: method.span,
         }
@@ -825,6 +948,16 @@ fn method_fact(method: &MethodDecl, owner: &str, facts: &mut FileFacts) -> Metho
             .map(AnnotationFact::from_ast)
             .collect(),
         modifiers: method_modifiers(method),
+        parameter_types: method
+            .params
+            .iter()
+            .map(|param| {
+                param
+                    .type_name
+                    .clone()
+                    .unwrap_or_else(|| "<untyped>".to_string())
+            })
+            .collect(),
         parameters,
         span: method.span,
     }

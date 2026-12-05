@@ -180,6 +180,10 @@ Text and JSON output should include a baseline summary:
 `--show-baselined` renders filtered findings for audit; it does not change the
 exit code. `--baseline-stats` prints only the summary.
 
+In changed-files mode, stale accounting is scoped to the changed files. Baseline
+entries for unchanged files are not evaluated and therefore are not stale. This
+is what lets a large legacy baseline coexist with a changed-only gate.
+
 ## 6. CI ratchet
 
 A normal PR runs all enabled analyzers with the baseline, then verifies the

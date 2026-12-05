@@ -183,12 +183,26 @@ impl Baseline {
         }
     }
 
-    /// Returns the stale accepted occurrences in `self` relative to `current`.
+    /// Stale occurrences restricted to a changed-file scope.
     #[must_use]
-    pub fn stale_count(&self, current: &Baseline) -> usize {
+    pub fn stale_count_scoped(
+        &self,
+        current: &BTreeMap<Fingerprint, usize>,
+        scope: Option<&std::collections::BTreeSet<String>>,
+    ) -> usize {
         self.entries
             .iter()
-            .map(|(fingerprint, count)| count.saturating_sub(current.count(fingerprint)))
+            .filter(|(fingerprint, _)| {
+                scope.is_none_or(|scope| {
+                    fingerprint
+                        .path
+                        .as_ref()
+                        .is_some_and(|path| scope.contains(path))
+                })
+            })
+            .map(|(fingerprint, count)| {
+                count.saturating_sub(current.get(fingerprint).copied().unwrap_or(0))
+            })
             .sum()
     }
 }
@@ -210,9 +224,16 @@ pub struct Item<T> {
     pub value: T,
 }
 
-/// Filters findings and returns both new and accepted values.
+/// Filters findings, restricting stale accounting to `scope` when supplied.
+///
+/// In changed-files mode the unchanged baseline entries are not evaluated, so they
+/// must not be reported as stale debt.
 #[must_use]
-pub fn filter_keep<T>(baseline: &Baseline, items: Vec<Item<T>>) -> (Vec<T>, Vec<T>, FilterStats) {
+pub fn filter_keep_scoped<T>(
+    baseline: &Baseline,
+    items: Vec<Item<T>>,
+    scope: Option<&std::collections::BTreeSet<String>>,
+) -> (Vec<T>, Vec<T>, FilterStats) {
     let mut current: BTreeMap<Fingerprint, usize> = BTreeMap::new();
     for item in &items {
         *current.entry(item.fingerprint.clone()).or_insert(0) += 1;
@@ -222,7 +243,7 @@ pub fn filter_keep<T>(baseline: &Baseline, items: Vec<Item<T>>) -> (Vec<T>, Vec<
         .map(|(fingerprint, count)| (fingerprint.clone(), baseline.count(fingerprint).min(*count)))
         .collect::<BTreeMap<_, _>>();
     let mut stats = FilterStats {
-        stale: baseline.stale_count(&Baseline { entries: current }),
+        stale: baseline.stale_count_scoped(&current, scope),
         ..FilterStats::default()
     };
     let mut new = Vec::new();
@@ -249,7 +270,7 @@ pub fn filter_keep<T>(baseline: &Baseline, items: Vec<Item<T>>) -> (Vec<T>, Vec<
 
 #[cfg(test)]
 mod tests {
-    use super::{Baseline, Fingerprint, Item, filter_keep};
+    use super::{Baseline, Fingerprint, Item, filter_keep_scoped};
 
     fn item<'a>(rule: &str, detail: &'a str) -> Item<&'a str> {
         Item {
@@ -262,7 +283,8 @@ mod tests {
     fn filters_up_to_count_and_reports_extra_as_new() {
         let mut baseline = Baseline::default();
         baseline.insert(Fingerprint::new("lint", "R", "a.groovy", "x"));
-        let (new, _accepted, stats) = filter_keep(&baseline, vec![item("R", "x"), item("R", "x")]);
+        let (new, _accepted, stats) =
+            filter_keep_scoped(&baseline, vec![item("R", "x"), item("R", "x")], None);
         assert_eq!(new, vec!["x"]);
         assert_eq!(stats.matched, 1);
         assert_eq!(stats.new, 1);
@@ -273,7 +295,7 @@ mod tests {
     fn reports_stale_entries() {
         let mut baseline = Baseline::default();
         baseline.insert(Fingerprint::new("lint", "R", "a.groovy", "x"));
-        let (new, _accepted, stats) = filter_keep::<()>(&baseline, Vec::new());
+        let (new, _accepted, stats) = filter_keep_scoped::<()>(&baseline, Vec::new(), None);
         assert_eq!(new.len(), 0);
         assert_eq!(stats.stale, 1);
     }

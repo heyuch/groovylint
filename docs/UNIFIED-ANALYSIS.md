@@ -323,10 +323,12 @@ new rule cannot accidentally run in a mode where its inputs are incomplete.
 
 ### 9.6 Current status and implementation order
 
-Current code sends the selected files to `collect_analysis`, so architecture in
-changed mode is **not yet correct**. Until `SymbolFacts + changed edges` exists,
-use `--report-changed-only` semantics (full discovery, report filter) for
-architecture.
+The first foundation is implemented: changed architecture runs a full symbol
+pass (`FileSymbols`) and collects references only for selected files, then builds
+`Project::from_parts`. Reports are filtered to the selected files, and baseline
+stale accounting is scoped to those files. Persistent symbol caching and
+local/global rule metadata remain pending, so the operation still parses every
+file on a cold run.
 
 Implementation order:
 

@@ -39,3 +39,16 @@ fn fact_plan_can_skip_expensive_references() {
     assert_eq!(facts.imports.len(), 0);
     assert_eq!(facts.references.len(), 0);
 }
+
+#[test]
+fn symbol_plan_collects_declarations_without_references() {
+    let text = "package demo\nimport com.acme.Other\nclass A {\n  Other other\n}\n";
+    let source = SourceFile::new("A.groovy", text);
+    let parsed = parse(text).expect("source parses");
+    let analysis =
+        Engine::empty().lint_with_facts(&source, &parsed, "demo-module", FactPlan::SYMBOLS);
+    let facts = analysis.facts.expect("facts");
+    assert_eq!(facts.classes.len(), 1);
+    assert_eq!(facts.imports.len(), 1);
+    assert_eq!(facts.references.len(), 0);
+}

@@ -16,6 +16,7 @@ pub mod cfg;
 pub mod facts;
 
 pub use facts::{
-    ClassFact, FactCollector, FactPlan, FieldFact, FileFacts, ImportFact, MethodFact,
-    ReferenceKind, collect, module_for,
+    ClassFact, ClassId, FactCollector, FactPlan, FieldFact, FieldId, FileFacts, FileReferences,
+    FileSymbols, ImportFact, MethodFact, MethodId, ReferenceFact, ReferenceKind, collect,
+    module_for,
 };

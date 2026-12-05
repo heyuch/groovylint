@@ -411,15 +411,13 @@ impl Evaluator<'_> {
     }
 
     fn method(&self, node: &str) -> Option<&MethodFact> {
-        let (owner, rest) = node.split_once('#')?;
-        let (name, arity) = rest.split_once('/')?;
-        let arity: usize = arity.parse().ok()?;
+        let (owner, _) = node.split_once('#')?;
         self.project
             .classes
             .get(owner)?
             .methods
             .iter()
-            .find(|method| method.name == name && method.parameters.len() == arity)
+            .find(|method| method.id() == node)
     }
 
     /// Builds the edge index for one source granularity, once.
