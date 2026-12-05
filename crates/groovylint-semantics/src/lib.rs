@@ -6,7 +6,7 @@
 //!
 //! - [`facts`]: compact per-file declarations and references, collected during
 //!   one AST traversal;
-//! - [`cfg`]: the statement-level control-flow graph, analysis-agnostic and
+//! - [`mod@cfg`]: the statement-level control-flow graph, analysis-agnostic and
 //!   independent of the AST borrow.
 //!
 //! Nothing here knows about rule configuration, architecture targets, or
