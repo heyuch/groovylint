@@ -1,13 +1,14 @@
 //! `CodeNarc` logging rules.
 
 use groovylint_core::Severity;
+use groovylint_semantics::{FactPlan, FieldFact, InitializerArg, InitializerFact};
 use groovylint_syntax::ast::{ClassDecl, Expr, ExprKind, Item};
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
 use crate::rule::{
-    AstRule, Category, DiagnosticSink, FileContext, NodeKind, NodeMask, NodeRef, Rule, RuleMeta,
+    AstRule, Category, DiagnosticSink, FileContext, FileRule, NodeKind, NodeMask, NodeRef, Rule,
+    RuleMeta,
 };
-use crate::rules::util::ClassStack;
 
 fn declares_println(class: &ClassDecl) -> bool {
     for member in &class.members {
@@ -287,75 +288,75 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
     ]
 }
 
-fn simple_name(name: &str) -> &str {
-    name.rsplit('.').next().unwrap_or(name)
-}
-
-/// Matches `Logger log = LoggerFactory.getLogger(...)` style declarations, the
-/// only ones `CodeNarc`'s `LogUtil` recognises: the initializer must be a
-/// direct call on a logger factory, so a cast or another receiver hides it.
-fn is_factory_logger(field: &groovylint_syntax::ast::FieldDecl) -> bool {
-    let Some(init) = &field.init else {
-        return false;
-    };
-    let ExprKind::Call {
-        receiver: Some(receiver),
-        name,
-        ..
-    } = &init.kind
-    else {
-        return false;
-    };
-    if name != "getLogger" && name != "getLog" {
-        return false;
+fn is_factory_logger(field: &FieldFact) -> Option<&InitializerFact> {
+    let initializer = field.initializer.as_ref()?;
+    if initializer.name != "getLogger" && initializer.name != "getLog" {
+        return None;
     }
-    let ExprKind::Variable(owner) = &receiver.kind else {
-        return false;
-    };
-    matches!(
-        simple_name(owner),
-        "Logger" | "LogFactory" | "LoggerFactory" | "Log"
-    )
+    let receiver = initializer.receiver.as_deref()?;
+    if receiver.contains('.') {
+        return None;
+    }
+    matches!(receiver, "Logger" | "LogFactory" | "LoggerFactory" | "Log").then_some(initializer)
 }
 
-fn logger_fields(class: &ClassDecl) -> Vec<&groovylint_syntax::ast::FieldDecl> {
-    class
-        .members
-        .iter()
-        .filter_map(|member| match member {
-            Item::Field(field) if is_factory_logger(field) => Some(field),
-            _ => None,
-        })
-        .collect()
+fn has_modifier(field: &FieldFact, modifier: &str) -> bool {
+    field.modifiers.iter().any(|value| value == modifier)
+}
+
+fn logger_owner(argument: &InitializerArg) -> Option<&str> {
+    match argument {
+        InitializerArg::String(name) => name
+            .chars()
+            .next()
+            .is_some_and(char::is_uppercase)
+            .then_some(name.as_str()),
+        InitializerArg::Name(name) => {
+            let mut owner = name.as_str();
+            loop {
+                if let Some(rest) = owner.strip_suffix(".class") {
+                    owner = rest;
+                } else if let Some(rest) = owner.strip_suffix(".name") {
+                    owner = rest;
+                } else {
+                    break;
+                }
+            }
+            (!owner.contains('.')).then_some(owner)
+        }
+        InitializerArg::Other => None,
+    }
 }
 
 /// Flags classes that declare more than one logger.
 pub struct MultipleLoggersRule;
 
-impl Rule for MultipleLoggersRule {}
-
-impl AstRule for MultipleLoggersRule {
-    fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Class)
+impl Rule for MultipleLoggersRule {
+    fn facts(&self) -> Option<FactPlan> {
+        Some(FactPlan::CLASSES.union(FactPlan::FIELDS))
     }
+}
 
-    fn enter(
-        &mut self,
-        node: NodeRef<'_>,
-        _context: &FileContext<'_>,
-        sink: &mut DiagnosticSink<'_>,
-    ) {
-        let NodeRef::Class(class) = node else {
+impl FileRule for MultipleLoggersRule {
+    fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
+        let Some(facts) = context.facts else {
             return;
         };
-        for field in logger_fields(class).into_iter().skip(1) {
-            sink.report(
-                field.span,
-                format!(
-                    "The class {} has multiple logger fields; only one is needed",
-                    class.name
-                ),
-            );
+        for class in &facts.classes {
+            let loggers: Vec<&FieldFact> = class
+                .fields
+                .iter()
+                .filter(|field| is_factory_logger(field).is_some())
+                .collect();
+            for field in loggers.into_iter().skip(1) {
+                sink.report(
+                    field.span,
+                    format!(
+                        "The class {} has multiple logger fields; only one is needed",
+                        class.name
+                    ),
+                );
+            }
         }
     }
 }
@@ -368,6 +369,10 @@ pub struct LoggerWithWrongModifiersRule {
 }
 
 impl Rule for LoggerWithWrongModifiersRule {
+    fn facts(&self) -> Option<FactPlan> {
+        Some(FactPlan::CLASSES.union(FactPlan::FIELDS))
+    }
+
     fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
         self.allow_non_static = properties
             .get("allowNonStaticLogger")
@@ -379,138 +384,71 @@ impl Rule for LoggerWithWrongModifiersRule {
     }
 }
 
-impl AstRule for LoggerWithWrongModifiersRule {
-    fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Field)
-    }
-
-    fn enter(
-        &mut self,
-        node: NodeRef<'_>,
-        _context: &FileContext<'_>,
-        sink: &mut DiagnosticSink<'_>,
-    ) {
-        let NodeRef::Field(field) = node else {
+impl FileRule for LoggerWithWrongModifiersRule {
+    fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
+        let Some(facts) = context.facts else {
             return;
         };
-        if !is_factory_logger(field) {
-            return;
+        for class in &facts.classes {
+            for field in &class.fields {
+                if is_factory_logger(field).is_none() {
+                    continue;
+                }
+                let visible = has_modifier(field, "private")
+                    || (self.allow_protected && has_modifier(field, "protected"));
+                let modifiers = has_modifier(field, "final")
+                    && (self.allow_non_static || has_modifier(field, "static"));
+                if visible && modifiers {
+                    continue;
+                }
+                sink.report(
+                    field.span,
+                    format!(
+                        "The logger field {} should be private, static and final",
+                        field.name
+                    ),
+                );
+            }
         }
-        let visible = field.is_private || (self.allow_protected && field.is_protected);
-        let modifiers = field.is_final && (self.allow_non_static || field.is_static);
-        if visible && modifiers {
-            return;
-        }
-        sink.report(
-            field.span,
-            format!(
-                "The logger field {} should be private, static and final",
-                field.name
-            ),
-        );
     }
 }
 
 /// Flags loggers created for a different class.
-#[derive(Default)]
-pub struct LoggerForDifferentClassRule {
-    classes: ClassStack,
+pub struct LoggerForDifferentClassRule;
+
+impl Rule for LoggerForDifferentClassRule {
+    fn facts(&self) -> Option<FactPlan> {
+        Some(FactPlan::CLASSES.union(FactPlan::FIELDS))
+    }
 }
 
-impl Rule for LoggerForDifferentClassRule {}
-
-impl AstRule for LoggerForDifferentClassRule {
-    fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Field).union(NodeMask::of(NodeKind::Class))
-    }
-
-    fn enter(
-        &mut self,
-        node: NodeRef<'_>,
-        _context: &FileContext<'_>,
-        sink: &mut DiagnosticSink<'_>,
-    ) {
-        match node {
-            NodeRef::Class(_) => self.classes.enter(node),
-            NodeRef::Field(field) => {
-                if !is_factory_logger(field) {
-                    return;
-                }
-                let Some(init) = &field.init else {
-                    return;
+impl FileRule for LoggerForDifferentClassRule {
+    fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
+        let Some(facts) = context.facts else {
+            return;
+        };
+        for class in &facts.classes {
+            for field in &class.fields {
+                let Some(initializer) = is_factory_logger(field) else {
+                    continue;
                 };
-                let ExprKind::Call { args, .. } = &init.kind else {
-                    return;
+                let Some(first) = initializer.arguments.first() else {
+                    continue;
                 };
-                let Some(first) = args.first() else {
-                    return;
-                };
-                // A logger named by a string is not tied to this class either.
-                if let ExprKind::Literal(groovylint_syntax::ast::Literal::String(name)) =
-                    &first.kind
-                {
-                    if !name.chars().next().is_some_and(char::is_uppercase) {
-                        return;
-                    }
-                    sink.report(
-                        init.span,
-                        format!("The logger for {name} should be created for the class it is declared in"),
-                    );
-                    return;
-                }
-                // `getLogger(Foo)`, `getLogger(Foo.class)`, `getLogger(Foo.class.name)`
-                // and `getLogger(Foo.name)` all name the same class; anything else
-                // (a computed name) is left alone.
                 let Some(owner) = logger_owner(first) else {
-                    return;
+                    continue;
                 };
-                if owner == self.classes.current() || owner.is_empty() {
-                    return;
+                if owner == class.name {
+                    continue;
                 }
                 sink.report(
-                    init.span,
+                    field.span,
                     format!(
                         "The logger for {owner} should be created for the class it is declared in"
                     ),
                 );
             }
-            _ => {}
         }
-    }
-
-    fn exit(
-        &mut self,
-        node: NodeRef<'_>,
-        _context: &FileContext<'_>,
-        _sink: &mut DiagnosticSink<'_>,
-    ) {
-        if matches!(node, NodeRef::Class(_)) {
-            self.classes.exit(node);
-        }
-    }
-}
-
-/// The class a logger argument names, when the argument is just a name.
-fn logger_owner(argument: &Expr) -> Option<&str> {
-    match &argument.kind {
-        ExprKind::Variable(name) => Some(name.as_str()),
-        ExprKind::Property {
-            receiver,
-            name,
-            safe: false,
-        } if name == "class" || name == "name" => match &receiver.kind {
-            ExprKind::Variable(owner) => Some(owner.as_str()),
-            ExprKind::Property {
-                receiver: inner,
-                name: property,
-                ..
-            } if property == "class" => match &inner.kind {
-                ExprKind::Variable(owner) => Some(owner.as_str()),
-                _ => None,
-            },
-            _ => None,
-        },
-        _ => None,
     }
 }
 
@@ -597,7 +535,7 @@ pub fn logger_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Warning,
                 "Checks for classes with more than one logger.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(MultipleLoggersRule)),
+            || RuleInstanceImpl::File(Box::new(MultipleLoggersRule)),
         ),
         descriptor(
             RuleMeta::new(
@@ -607,7 +545,7 @@ pub fn logger_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Warning,
                 "Checks logger field modifiers.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(LoggerWithWrongModifiersRule::default())),
+            || RuleInstanceImpl::File(Box::new(LoggerWithWrongModifiersRule::default())),
         ),
         descriptor(
             RuleMeta::new(
@@ -617,7 +555,7 @@ pub fn logger_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Warning,
                 "Checks that loggers are created for their own class.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(LoggerForDifferentClassRule::default())),
+            || RuleInstanceImpl::File(Box::new(LoggerForDifferentClassRule)),
         ),
         descriptor(
             RuleMeta::new(

@@ -153,7 +153,63 @@ pub struct FieldFact {
     pub type_name: Option<String>,
     pub annotations: Vec<AnnotationFact>,
     pub modifiers: Vec<String>,
+    /// A compact call shape for fields initialized by a method call.
+    pub initializer: Option<InitializerFact>,
     pub span: Span,
+}
+
+/// A field initializer call shape, e.g. `LoggerFactory.getLogger(Foo)`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct InitializerFact {
+    pub receiver: Option<String>,
+    pub name: String,
+    pub arguments: Vec<InitializerArg>,
+}
+
+/// One argument of an initializer call.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum InitializerArg {
+    /// A string literal, including its delimiters.
+    String(String),
+    /// A name or dotted property expression such as `Foo.class`.
+    Name(String),
+    /// Any expression the fact layer does not model.
+    Other,
+}
+
+fn initializer_fact(expr: &Expr) -> Option<InitializerFact> {
+    let ExprKind::Call {
+        receiver,
+        name,
+        args,
+        safe: false,
+    } = &expr.kind
+    else {
+        return None;
+    };
+    Some(InitializerFact {
+        receiver: receiver.as_deref().and_then(expr_name),
+        name: name.clone(),
+        arguments: args
+            .iter()
+            .map(|arg| match &arg.kind {
+                ExprKind::Literal(Literal::String(value)) => InitializerArg::String(value.clone()),
+                _ => expr_name(arg).map_or(InitializerArg::Other, InitializerArg::Name),
+            })
+            .collect(),
+    })
+}
+
+fn expr_name(expr: &Expr) -> Option<String> {
+    match &expr.kind {
+        ExprKind::Variable(name) => Some(name.clone()),
+        ExprKind::Property {
+            receiver,
+            name,
+            safe: false,
+        } => Some(format!("{}.{}", expr_name(receiver)?, name)),
+        _ => None,
+    }
 }
 
 /// The shape of one `return` expression, kept for rules that constrain what a method
@@ -758,6 +814,7 @@ impl FactCollector {
                 Vec::new()
             },
             modifiers: field_modifiers(field),
+            initializer: field.init.as_ref().and_then(initializer_fact),
             span: field.span,
         }
     }
@@ -1013,6 +1070,7 @@ fn field_fact(
             .map(AnnotationFact::from_ast)
             .collect(),
         modifiers: field_modifiers(field),
+        initializer: field.init.as_ref().and_then(initializer_fact),
         span: field.span,
     }
 }
