@@ -396,10 +396,27 @@ fn collect_analysis(
             references.push(facts.reference_facts());
         }
     }
-    if let Some(cache) = &cache
-        && let Err(error) = cache.save(symbols.clone(), references.clone())
-    {
-        eprintln!("warning: failed to write fact cache: {error:#}");
+    if let Some(cache) = &cache {
+        match cache.save(symbols.clone(), references.clone()) {
+            Ok(saved) => {
+                let mut stats = cached.stats;
+                stats.misses = parse_files
+                    .iter()
+                    .filter(|path| !selected_set.contains(*path))
+                    .count();
+                stats.saved_symbols = saved.saved_symbols;
+                stats.saved_references = saved.saved_references;
+                eprintln!(
+                    "cache: {} symbol hit(s), {} reference hit(s), {} miss(es), {} invalidated, {} symbol(s) saved",
+                    stats.symbol_hits,
+                    stats.reference_hits,
+                    stats.misses,
+                    stats.invalidated,
+                    stats.saved_symbols
+                );
+            }
+            Err(error) => eprintln!("warning: failed to write fact cache: {error:#}"),
+        }
     }
     let mut by_path: BTreeMap<PathBuf, FileReport> = outcomes_by_path
         .into_values()

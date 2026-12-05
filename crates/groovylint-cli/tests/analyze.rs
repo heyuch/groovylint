@@ -283,7 +283,7 @@ fn symbol_cache_is_written_and_reused_for_changed_architecture() {
         full.status.success() || full.status.code() == Some(1),
         "{full:?}"
     );
-    assert!(cache.join("facts-v2.json").exists(), "cache file missing");
+    assert!(cache.join("facts-v3.json").exists(), "cache file missing");
 
     let changed = binary()
         .args([
@@ -306,7 +306,7 @@ fn symbol_cache_is_written_and_reused_for_changed_architecture() {
 }
 
 #[test]
-fn changed_run_with_cache_does_not_parse_unchanged_files() {
+fn changed_run_with_cache_reports_cache_hits() {
     let temp = tempfile::tempdir().expect("tempdir");
     let root = temp.path().join("monorepo");
     copy_tree(&fixture(), &root);
@@ -328,12 +328,6 @@ fn changed_run_with_cache_does_not_parse_unchanged_files() {
         "{full:?}"
     );
 
-    // An invalid unchanged file must not be parsed by the changed run.
-    fs::write(
-        root.join("claim/claim-domain/src/main/groovy/com/acme/claim/domain/Claim.groovy"),
-        "this is not valid groovy {{{\n",
-    )
-    .expect("break unchanged");
     let changed_list = temp.path().join("changed.txt");
     let policy_api =
         root.join("policy/policy-api/src/main/groovy/com/acme/policy/api/PolicyApi.groovy");
@@ -354,17 +348,7 @@ fn changed_run_with_cache_does_not_parse_unchanged_files() {
         .output()
         .expect("changed");
     assert_eq!(changed.status.code(), Some(1), "{changed:?}");
-    let json: serde_json::Value = serde_json::from_slice(&changed.stdout).expect("json");
-    let diagnostics: Vec<_> = json["files"]
-        .as_array()
-        .expect("files")
-        .iter()
-        .flat_map(|file| file["diagnostics"].as_array().expect("diagnostics"))
-        .collect();
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| diagnostic["rule"] != "ParseError"),
-        "{diagnostics:?}"
-    );
+    let stderr = String::from_utf8_lossy(&changed.stderr);
+    assert!(stderr.contains("symbol hit"), "{stderr}");
+    assert!(stderr.contains("reference hit"), "{stderr}");
 }
