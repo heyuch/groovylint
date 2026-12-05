@@ -39,17 +39,19 @@ Effect on CodeNarc rules:
   collector also handles top-level methods and script-level references.
 - `ImportFact` now carries `suppressed_rules`, so `@SuppressWarnings` before an
   import is applied by the engine.
-- The fact cache format changed; `CACHE_VERSION` moved to 4 and the cache file
-  is now `facts-v4.json`.
+- `FactPlan::CONTAINERS` and `FileFacts.collections` expose list/map spans;
+  `ContainerIndex` now lives in `groovylint-semantics` and `Indentation` consumes
+  it through `FileContext.facts`.
+- The fact cache format changed again; `CACHE_VERSION` moved to 5 and the cache
+  file is now `facts-v5.json`.
 - The first consumers are covered by engine-level tests proving that facts are
   collected without an external facts plan.
 - AST/token rules still do not receive facts because the collector finishes
   after the shared AST traversal.
 
 This is safe for parity and gives the semantics layer an opt-in path without
-making fact collection mandatory. Remaining migrations: logger/date resolution,
-the local `ContainerIndex`, and a project-level type index for
-`ImplementationAsType`.
+making fact collection mandatory. Remaining migrations: logger/date resolution and a project-level type index for
+`ImplementationAsType`. The local `ContainerIndex` migration is complete.
 
 ## Remaining differences by kind
 
@@ -122,8 +124,9 @@ annotations before imports, try resources, empty statements) are fixed.
 - Anonymous class bodies are not first-class class nodes. The blank-line rules
   now inspect `New` bodies directly, but switch-case body blank lines still
   lack a Block node.
-- `ContainerIndex` now supplies list/map spans for `Indentation`; a full
-  ancestor index is still needed for the remaining collection-parent rules.
+- `ContainerIndex` (now in `groovylint-semantics`) supplies list/map spans for
+  `Indentation` through `FileFacts`; a full ancestor index is still needed for
+  the remaining collection-parent rules.
 
 ### Semantic / type-index gaps
 

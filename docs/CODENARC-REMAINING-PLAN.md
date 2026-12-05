@@ -50,9 +50,10 @@ rules. `MissingOverrideAnnotation` uses `CLASSES | METHODS`; the JDBC reference
 rules use `CLASSES | IMPORTS | TYPE_REFS` and consume `ImportFact` /
 `ReferenceFact`. Facts now include class literals, `instanceof`, qualified
 names, catch/closure types and script-level references, and imports carry
-suppression metadata. `CACHE_VERSION` moved to 4 for the changed fact format.
-Next migrations: logger/date, local `ContainerIndex`, project-level
-`ImplementationAsType` index.
+suppression metadata. `FactPlan::CONTAINERS`/`FileFacts.collections` now feeds
+the shared `ContainerIndex`, which `Indentation` consumes. `CACHE_VERSION`
+moved to 5 for the changed fact format. Next migrations: logger/date and a
+project-level `ImplementationAsType` index.
 
 ## Phase 1: trivia / token stream
 

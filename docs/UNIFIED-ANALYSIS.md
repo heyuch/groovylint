@@ -86,8 +86,10 @@ collector.
 
 Fact reference coverage now includes class literals, `instanceof`, qualified
 names, catch types, closure parameters and script-level declarations. Imports
-also carry `suppressed_rules`. Because the serialized fact format changed, the
-architecture cache version is now 4 (`facts-v4.json`).
+also carry `suppressed_rules`. `FactPlan::CONTAINERS` and
+`FileFacts.collections` feed the shared `ContainerIndex`; `Indentation` is the
+first container consumer. Because the serialized fact format changed, the
+architecture cache version is now 5 (`facts-v5.json`).
 
 ## 3. CLI shape
 

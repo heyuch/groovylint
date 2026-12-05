@@ -27,11 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Analyzer refactor: per-file facts/CFG moved to `groovylint-semantics`, and
   symbol/reference/cache identity work moved into `groovylint-arch`. Added
   opt-in rule fact planning (`Rule::facts`, `FileContext::facts`);
-  `MissingOverrideAnnotation` and the JDBC reference rules are the first
-  consumers. Fact references now cover class literals, `instanceof`, qualified
-  names, catch/closure types and script-level declarations, and imports carry
-  suppression metadata. The fact cache moved to v4. CodeNarc parity is now
-  2665 matching / 151 known differences; full workspace tests and clippy pass.
+  `MissingOverrideAnnotation`, the JDBC reference rules and `Indentation`
+  (through shared container spans) are the first consumers. Fact references now
+  cover class literals, `instanceof`, qualified names, catch/closure types and
+  script-level declarations; imports carry suppression metadata; and
+  `FileFacts.collections` feeds `ContainerIndex`. The fact cache moved to v5.
+  CodeNarc parity is now 2665 matching / 151 known differences; full workspace
+  tests and clippy pass.
 - Architecture rules: a typed TOML target/rule model, FileFacts extraction,
   project index, dependency graph, target matchers, most shape/dependency/
   composition constraints, a `FactPlan`, fused FileFacts collection in the
