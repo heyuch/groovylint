@@ -13,8 +13,10 @@
 //! diagnostics, so both directions of the dependency stay downwards.
 
 pub mod cfg;
+pub mod containers;
 pub mod facts;
 
+pub use containers::ContainerIndex;
 pub use facts::{
     ClassFact, ClassId, FactCollector, FactPlan, FieldFact, FieldId, FileFacts, FileReferences,
     FileSymbols, ImportFact, MethodFact, MethodId, ReferenceFact, ReferenceKind, collect,

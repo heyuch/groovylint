@@ -283,7 +283,7 @@ fn symbol_cache_is_written_and_reused_for_changed_architecture() {
         full.status.success() || full.status.code() == Some(1),
         "{full:?}"
     );
-    assert!(cache.join("facts-v4.json").exists(), "cache file missing");
+    assert!(cache.join("facts-v5.json").exists(), "cache file missing");
 
     let changed = binary()
         .args([

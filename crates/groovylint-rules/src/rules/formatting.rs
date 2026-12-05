@@ -4,6 +4,7 @@
 //! implemented on the raw text rather than the AST.
 
 use groovylint_core::Severity;
+use groovylint_semantics::{ContainerIndex, FactPlan};
 use groovylint_syntax::ast::{Block, ClassDecl, ClassKind, Expr, ExprKind, Item, MethodDecl, Stmt};
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
@@ -1226,6 +1227,10 @@ pub struct IndentationRule {
 }
 
 impl Rule for IndentationRule {
+    fn facts(&self) -> Option<FactPlan> {
+        Some(FactPlan::CONTAINERS)
+    }
+
     fn configure(&mut self, properties: &crate::rule::RuleProperties) -> Result<(), String> {
         self.spaces_per_indent_level = match properties.get("spacesPerIndentLevel") {
             None => None,
@@ -1245,7 +1250,9 @@ impl FileRule for IndentationRule {
         if width == 0 {
             return;
         }
-        let containers = crate::traverse::ContainerIndex::build(context.script);
+        let containers = context
+            .facts
+            .map_or_else(ContainerIndex::default, ContainerIndex::from_facts);
         for line in 1..=context.source.line_count() {
             let Some(text) = context.source.line_text(line) else {
                 continue;

@@ -69,6 +69,7 @@ impl FactPlan {
     pub const ANNOTATIONS: Self = Self(1 << 4);
     pub const TYPE_REFS: Self = Self(1 << 5);
     pub const PARAMS: Self = Self(1 << 6);
+    pub const CONTAINERS: Self = Self(1 << 7);
 
     /// Declaration facts needed to answer "what is this symbol?".
     pub const DECLARATIONS: Self = Self(
@@ -90,7 +91,8 @@ impl FactPlan {
                 | Self::FIELDS.0
                 | Self::ANNOTATIONS.0
                 | Self::TYPE_REFS.0
-                | Self::PARAMS.0,
+                | Self::PARAMS.0
+                | Self::CONTAINERS.0,
         )
     }
 
@@ -312,6 +314,8 @@ pub struct FileFacts {
     pub imports: Vec<ImportFact>,
     pub classes: Vec<ClassFact>,
     pub references: Vec<ReferenceFact>,
+    /// Source spans of list/map literals, for container-aware rules.
+    pub collections: Vec<Span>,
 }
 
 /// Pure declaration facts for one file.
@@ -365,6 +369,7 @@ pub struct FactCollector {
     imports: Vec<ImportFact>,
     classes: Vec<ClassFact>,
     references: Vec<ReferenceFact>,
+    collections: Vec<Span>,
     class_stack: Vec<usize>,
 }
 
@@ -379,6 +384,7 @@ impl FactCollector {
             imports: Vec::new(),
             classes: Vec::new(),
             references: Vec::new(),
+            collections: Vec::new(),
             class_stack: Vec::new(),
         }
     }
@@ -628,6 +634,11 @@ impl FactCollector {
     }
 
     pub fn enter_expr(&mut self, expr: &Expr) {
+        if self.plan.contains(FactPlan::CONTAINERS)
+            && matches!(expr.kind, ExprKind::List(_) | ExprKind::Map(_))
+        {
+            self.collections.push(expr.span);
+        }
         if !self.plan.contains(FactPlan::TYPE_REFS) {
             return;
         }
@@ -709,6 +720,7 @@ impl FactCollector {
             imports: self.imports,
             classes: self.classes,
             references: self.references,
+            collections: self.collections,
         }
     }
 
@@ -830,6 +842,7 @@ pub fn collect(path: &Path, module: &str, script: &Script) -> FileFacts {
         imports,
         classes: Vec::new(),
         references: Vec::new(),
+        collections: Vec::new(),
     };
     for item in &script.items {
         collect_item(item, module, package.as_deref(), None, &mut facts);
