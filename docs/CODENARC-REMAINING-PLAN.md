@@ -11,8 +11,8 @@ Final review and prioritized next steps:
 
 ```text
 2959 corpus cases
-2661 matching CodeNarc
- 155 known differences
+2665 matching CodeNarc
+ 151 known differences
   12 blocked by our parser
  143 cases for rules we do not implement
 ```
@@ -43,13 +43,16 @@ Per-file facts and CFG now live in `groovylint-semantics`; `groovylint-rules`
 depends on that crate instead of `groovylint-arch`. This did not change CodeNarc
 fixture results, and full workspace tests/clippy pass.
 
-P1 rule integration is now in place: `Rule::facts()` declares an opt-in
-`FactPlan`, the engine unions active rule plans with any external plan, collects
-`FileFacts` during the shared traversal, and exposes them as
-`FileContext.facts` to file rules. `MissingOverrideAnnotation` is the first
-consumer, using `CLASSES | METHODS` and its `TypeIndex::from_facts` path. Other
-rules still use local walkers; the next migration targets JDBC/logger/date
-resolution and the local `ContainerIndex`.
+P1 rule integration is in place: `Rule::facts()` declares an opt-in `FactPlan`,
+the engine unions active rule plans with any external plan, collects `FileFacts`
+during the shared traversal, and exposes them as `FileContext.facts` to file
+rules. `MissingOverrideAnnotation` uses `CLASSES | METHODS`; the JDBC reference
+rules use `CLASSES | IMPORTS | TYPE_REFS` and consume `ImportFact` /
+`ReferenceFact`. Facts now include class literals, `instanceof`, qualified
+names, catch/closure types and script-level references, and imports carry
+suppression metadata. `CACHE_VERSION` moved to 4 for the changed fact format.
+Next migrations: logger/date, local `ContainerIndex`, project-level
+`ImplementationAsType` index.
 
 ## Phase 1: trivia / token stream
 
@@ -384,7 +387,7 @@ Phase 2, semantic/type:
 Result after this attempt:
 
 ```text
-2661 matching
- 155 known differences
+2665 matching
+ 151 known differences
   12 parser-blocked
 ```

@@ -75,11 +75,19 @@ File rules receive the finished `FileFacts` through `FileContext::facts`.
 AST and token rules do not receive facts, because the collector is finalized
 after the traversal; they should stay on the AST/token APIs.
 
-The first consumer is `MissingOverrideAnnotation`, which requests
-`FactPlan::CLASSES | FactPlan::METHODS` and builds its inheritance index from
-`ClassFact`/`MethodFact`. If no facts are supplied (for example in a direct rule
-test), the rule keeps an AST fallback. Other rules can migrate incrementally;
-plain lint runs without fact-requesting rules do not start the collector.
+The first consumers are `MissingOverrideAnnotation`, which requests
+`FactPlan::CLASSES | FactPlan::METHODS`, and the JDBC reference rules, which
+request `CLASSES | IMPORTS | TYPE_REFS`. `MissingOverrideAnnotation` builds its
+inheritance index from `ClassFact`/`MethodFact`; JDBC consumes `ImportFact` and
+`ReferenceFact`. If no facts are supplied (for example in a direct rule test),
+the missing-override rule keeps an AST fallback. Other rules can migrate
+incrementally; plain lint runs without fact-requesting rules do not start the
+collector.
+
+Fact reference coverage now includes class literals, `instanceof`, qualified
+names, catch types, closure parameters and script-level declarations. Imports
+also carry `suppressed_rules`. Because the serialized fact format changed, the
+architecture cache version is now 4 (`facts-v4.json`).
 
 ## 3. CLI shape
 

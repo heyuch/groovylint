@@ -4,8 +4,8 @@
 
 | Metric | Count |
 | --- | ---: |
-| Matching cases | 2661 |
-| Known differences | 155 |
+| Matching cases | 2665 |
+| Known differences | 151 |
 | Blocked by our parser | 12 |
 | Cases for rules we do not implement | 143 |
 | Goal-start remaining cases | 371 |
@@ -22,32 +22,41 @@ split symbol/reference and cache identity work into `groovylint-arch`, and made
 
 Effect on CodeNarc rules:
 
-- No behavior change: fixture result is still **2661 match / 155 known / 12
-  parser-blocked**.
+- Fixture result improved slightly to **2665 match / 151 known / 12
+  parser-blocked**; the improvement is import suppression and complete
+  type-reference facts, not a rule weakening.
 - `cargo test --workspace --all-features` passes.
 - `cargo clippy --workspace --all-targets --all-features -- -D warnings` passes.
 - `Rule::facts()` now lets a rule request an opt-in `FactPlan`; the engine
   unions plans, collects `FileFacts` in the shared traversal, and exposes them
   to file rules through `FileContext.facts`.
-- `MissingOverrideAnnotation` is the first consumer. It requests
-  `CLASSES | METHODS` and builds its type/inheritance index from `FileFacts`,
-  with an AST fallback only when no facts are present.
-- The first consumer is covered by an engine-level test proving that facts are
+- `MissingOverrideAnnotation` requests `CLASSES | METHODS` and builds its
+  type/inheritance index from `FileFacts`, with an AST fallback only when no
+  facts are present.
+- JDBC reference rules request `CLASSES | IMPORTS | TYPE_REFS` and now use
+  `FileFacts` imports/references. `ReferenceKind` gained class literals,
+  `instanceof`, qualified names, catch types and closure parameter types; the
+  collector also handles top-level methods and script-level references.
+- `ImportFact` now carries `suppressed_rules`, so `@SuppressWarnings` before an
+  import is applied by the engine.
+- The fact cache format changed; `CACHE_VERSION` moved to 4 and the cache file
+  is now `facts-v4.json`.
+- The first consumers are covered by engine-level tests proving that facts are
   collected without an external facts plan.
-- Other CodeNarc rules still use their local walkers; AST and token rules do not
-  receive facts because the collector finishes after the shared AST traversal.
+- AST/token rules still do not receive facts because the collector finishes
+  after the shared AST traversal.
 
 This is safe for parity and gives the semantics layer an opt-in path without
-making fact collection mandatory. The remaining opportunity is to migrate
-JDBC/logger/date resolution, `ContainerIndex` and other local type walks to the
-same view.
+making fact collection mandatory. Remaining migrations: logger/date resolution,
+the local `ContainerIndex`, and a project-level type index for
+`ImplementationAsType`.
 
 ## Remaining differences by kind
 
 | Kind | Count | Meaning |
 | --- | ---: | --- |
 | `missed` | 63 | CodeNarc reports; we do not |
-| `false-positive` | 51 | We report; CodeNarc allows |
+| `false-positive` | 47 | We report; CodeNarc allows |
 | `other-line` | 29 | Both report, line attribution differs |
 | `ours-parser` | 12 | Parser rejects the fixture syntax |
 
@@ -118,8 +127,10 @@ annotations before imports, try resources, empty statements) are fixed.
 
 ### Semantic / type-index gaps
 
-- `MissingOverrideAnnotation` now resolves superclasses, interfaces, nested
-  classes and anonymous classes through a file-level `TypeIndex`.
+- `MissingOverrideAnnotation` resolves superclasses, interfaces, nested classes
+  and anonymous classes through a file-level `TypeIndex` built from `FileFacts`.
+- JDBC reference rules now consume `ImportFact` and `ReferenceFact`; the
+  duplicate local type-reference walker is removed from their path.
 - `ImplementationAsType` cannot progress on the harvested fixtures because
   they contain only `$badType`; the rule still needs a real type/interface
   index for future fixtures.
