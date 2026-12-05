@@ -17,8 +17,8 @@ use anyhow::{Context, Result};
 use groovylint_arch::{FileReferences, FileSymbols};
 use serde::{Deserialize, Serialize};
 
-const CACHE_VERSION: u32 = 6;
-const FILE_NAME: &str = "facts-v6.json";
+const CACHE_VERSION: u32 = 7;
+const FILE_NAME: &str = "facts-v7.json";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CacheStats {

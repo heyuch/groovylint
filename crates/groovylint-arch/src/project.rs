@@ -82,6 +82,7 @@ impl Project {
                 imports: symbols.imports,
                 classes: symbols.classes,
                 references: references.remove(&symbols.path).unwrap_or_default(),
+                locals: Vec::new(),
                 collections: Vec::new(),
             })
             .collect();

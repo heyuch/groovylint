@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use groovylint_core::Severity;
+use groovylint_semantics::FactPlan;
 use groovylint_syntax::ast::{AssignOp, Expr, ExprKind, Item, Literal, MethodDecl, Param, Stmt};
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
@@ -1137,94 +1138,88 @@ fn equality_subject(expr: &Expr, source: &str) -> Option<String> {
 /// Flags uses of `java.util.Date`.
 pub struct NoJavaUtilDateRule;
 
-impl Rule for NoJavaUtilDateRule {}
+impl Rule for NoJavaUtilDateRule {
+    fn facts(&self) -> Option<FactPlan> {
+        Some(
+            FactPlan::CLASSES
+                .union(FactPlan::FIELDS)
+                .union(FactPlan::LOCALS)
+                .union(FactPlan::IMPORTS),
+        )
+    }
+}
 
 #[allow(clippy::items_after_statements)]
 impl FileRule for NoJavaUtilDateRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
-        let shadowed = context.script.imports.iter().any(|import| {
+        let Some(facts) = context.facts else {
+            return;
+        };
+        let shadowed = facts.imports.iter().any(|import| {
             import.path.ends_with(".Date")
                 && import.path != "java.util.Date"
                 && import.alias.as_deref().is_none_or(|alias| alias == "Date")
         });
-        let is_date = |name: Option<&str>| {
-            name.is_some_and(|name| {
-                let name = name.rsplit('.').next().unwrap_or(name);
-                (name == "Date" && !shadowed) || name == "java.util.Date"
-            })
-        };
-        struct Visitor<'a, 'b> {
-            sink: &'a mut DiagnosticSink<'b>,
-            shadowed: bool,
-        }
-        impl Visitor<'_, '_> {
-            fn is_date(&self, name: Option<&str>) -> bool {
-                name.is_some_and(|name| {
-                    name == "java.util.Date"
-                        || (name.rsplit('.').next().unwrap_or(name) == "Date" && !self.shadowed)
-                })
-            }
-            fn report_var(
-                &mut self,
-                name: &str,
-                type_name: Option<&str>,
-                init: Option<&Expr>,
-                span: groovylint_core::Span,
-            ) {
-                let init_date = init.is_some_and(|init| {
-                    matches!(&unparen(init).kind, ExprKind::New { type_name, .. } if self.is_date(Some(type_name)))
-                });
-                if self.is_date(type_name) || init_date {
-                    self.sink.report(
-                        span,
-                        format!("The variable {name} is of type java.util.Date. Prefer using BigDecimal."),
+        for class in &facts.classes {
+            for field in &class.fields {
+                if is_date_type(field.type_name.as_deref(), shadowed)
+                    || is_date_type(field.initializer_type.as_deref(), shadowed)
+                {
+                    sink.report(
+                        field.span,
+                        format!(
+                            "The variable {} is of type java.util.Date. Prefer using BigDecimal.",
+                            field.name
+                        ),
                     );
                 }
             }
         }
+        for local in &facts.locals {
+            if is_date_type(local.type_name.as_deref(), shadowed)
+                || is_date_type(local.initializer_type.as_deref(), shadowed)
+            {
+                sink.report(
+                    local.span,
+                    format!(
+                        "The variable {} is of type java.util.Date. Prefer using BigDecimal.",
+                        local.name
+                    ),
+                );
+            }
+        }
+
+        struct Visitor<'a, 'b> {
+            shadowed: bool,
+            sink: &'a mut DiagnosticSink<'b>,
+        }
         impl crate::traverse::AstVisitor for Visitor<'_, '_> {
             fn enter(&mut self, node: NodeRef<'_>) {
-                match node {
-                    NodeRef::Stmt(Stmt::VarDecl(decl)) => {
-                        self.report_var(
-                            &decl.name,
-                            decl.type_name.as_deref(),
-                            decl.init.as_ref(),
-                            decl.span,
-                        );
-                    }
-                    NodeRef::Field(field) => {
-                        self.report_var(
-                            &field.name,
-                            field.type_name.as_deref(),
-                            field.init.as_ref(),
-                            field.span,
-                        );
-                    }
-                    NodeRef::Expr(expr) => {
-                        if let ExprKind::Call {
-                            receiver: Some(receiver),
-                            name,
-                            ..
-                        } = &expr.kind
-                            && (name == "parse" || name == "UTC")
-                            && matches!(&unparen(receiver).kind, ExprKind::Variable(name) if self.is_date(Some(name)))
-                        {
-                            self.sink.report(
-                                expr.span,
-                                "java.util.Date usage. Prefer using BigDecimal.",
-                            );
-                        }
-                    }
-                    _ => {}
+                let NodeRef::Expr(expr) = node else {
+                    return;
+                };
+                if let ExprKind::Call {
+                    receiver: Some(receiver),
+                    name,
+                    ..
+                } = &expr.kind
+                    && (name == "parse" || name == "UTC")
+                    && matches!(&unparen(receiver).kind, ExprKind::Variable(name) if is_date_type(Some(name), self.shadowed))
+                {
+                    self.sink
+                        .report(expr.span, "java.util.Date usage. Prefer using BigDecimal.");
                 }
             }
             fn exit(&mut self, _node: NodeRef<'_>) {}
         }
-        let _ = is_date;
-        let mut visitor = Visitor { sink, shadowed };
-        crate::traverse::walk_script(context.script, &mut visitor);
+        crate::traverse::walk_script(context.script, &mut Visitor { shadowed, sink });
     }
+}
+
+fn is_date_type(name: Option<&str>, shadowed: bool) -> bool {
+    name.is_some_and(|name| {
+        name == "java.util.Date" || (name.rsplit('.').next().unwrap_or(name) == "Date" && !shadowed)
+    })
 }
 
 /// Descriptors for the remaining convention rules.

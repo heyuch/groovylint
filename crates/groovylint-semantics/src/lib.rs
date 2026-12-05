@@ -19,6 +19,6 @@ pub mod facts;
 pub use containers::ContainerIndex;
 pub use facts::{
     ClassFact, ClassId, FactCollector, FactPlan, FieldFact, FieldId, FileFacts, FileReferences,
-    FileSymbols, ImportFact, InitializerArg, InitializerFact, MethodFact, MethodId, ReferenceFact,
-    ReferenceKind, collect, module_for,
+    FileSymbols, ImportFact, InitializerArg, InitializerFact, LocalFact, MethodFact, MethodId,
+    ReferenceFact, ReferenceKind, collect, module_for,
 };

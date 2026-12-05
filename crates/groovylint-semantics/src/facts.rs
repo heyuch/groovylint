@@ -70,6 +70,7 @@ impl FactPlan {
     pub const TYPE_REFS: Self = Self(1 << 5);
     pub const PARAMS: Self = Self(1 << 6);
     pub const CONTAINERS: Self = Self(1 << 7);
+    pub const LOCALS: Self = Self(1 << 8);
 
     /// Declaration facts needed to answer "what is this symbol?".
     pub const DECLARATIONS: Self = Self(
@@ -92,7 +93,8 @@ impl FactPlan {
                 | Self::ANNOTATIONS.0
                 | Self::TYPE_REFS.0
                 | Self::PARAMS.0
-                | Self::CONTAINERS.0,
+                | Self::CONTAINERS.0
+                | Self::LOCALS.0,
         )
     }
 
@@ -155,6 +157,18 @@ pub struct FieldFact {
     pub modifiers: Vec<String>,
     /// A compact call shape for fields initialized by a method call.
     pub initializer: Option<InitializerFact>,
+    /// The constructed type when the initializer is `new Type(...)`.
+    pub initializer_type: Option<String>,
+    pub span: Span,
+}
+
+/// A local declaration (including top-level script variables).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LocalFact {
+    pub name: String,
+    pub type_name: Option<String>,
+    /// The constructed type when the initializer is `new Type(...)`.
+    pub initializer_type: Option<String>,
     pub span: Span,
 }
 
@@ -348,6 +362,14 @@ pub enum ReferenceKind {
     ClosureParam,
 }
 
+fn new_type(expr: &Expr) -> Option<String> {
+    match &expr.kind {
+        ExprKind::New { type_name, .. } => Some(type_name.clone()),
+        ExprKind::Paren(inner) => new_type(inner),
+        _ => None,
+    }
+}
+
 fn dotted_name(expr: &Expr) -> Option<String> {
     match &expr.kind {
         ExprKind::Variable(name) => Some(name.clone()),
@@ -370,6 +392,8 @@ pub struct FileFacts {
     pub imports: Vec<ImportFact>,
     pub classes: Vec<ClassFact>,
     pub references: Vec<ReferenceFact>,
+    /// Local declarations, in traversal order.
+    pub locals: Vec<LocalFact>,
     /// Source spans of list/map literals, for container-aware rules.
     pub collections: Vec<Span>,
 }
@@ -425,6 +449,7 @@ pub struct FactCollector {
     imports: Vec<ImportFact>,
     classes: Vec<ClassFact>,
     references: Vec<ReferenceFact>,
+    locals: Vec<LocalFact>,
     collections: Vec<Span>,
     class_stack: Vec<usize>,
 }
@@ -440,6 +465,7 @@ impl FactCollector {
             imports: Vec::new(),
             classes: Vec::new(),
             references: Vec::new(),
+            locals: Vec::new(),
             collections: Vec::new(),
             class_stack: Vec::new(),
         }
@@ -646,6 +672,16 @@ impl FactCollector {
     }
 
     pub fn enter_stmt(&mut self, stmt: &Stmt) {
+        if self.plan.contains(FactPlan::LOCALS)
+            && let Stmt::VarDecl(decl) = stmt
+        {
+            self.locals.push(LocalFact {
+                name: decl.name.clone(),
+                type_name: decl.type_name.clone(),
+                initializer_type: decl.init.as_ref().and_then(new_type),
+                span: decl.span,
+            });
+        }
         if !self.plan.contains(FactPlan::TYPE_REFS) {
             return;
         }
@@ -776,6 +812,7 @@ impl FactCollector {
             imports: self.imports,
             classes: self.classes,
             references: self.references,
+            locals: self.locals,
             collections: self.collections,
         }
     }
@@ -815,6 +852,7 @@ impl FactCollector {
             },
             modifiers: field_modifiers(field),
             initializer: field.init.as_ref().and_then(initializer_fact),
+            initializer_type: field.init.as_ref().and_then(new_type),
             span: field.span,
         }
     }
@@ -899,6 +937,7 @@ pub fn collect(path: &Path, module: &str, script: &Script) -> FileFacts {
         imports,
         classes: Vec::new(),
         references: Vec::new(),
+        locals: Vec::new(),
         collections: Vec::new(),
     };
     for item in &script.items {
@@ -1071,6 +1110,7 @@ fn field_fact(
             .collect(),
         modifiers: field_modifiers(field),
         initializer: field.init.as_ref().and_then(initializer_fact),
+        initializer_type: field.init.as_ref().and_then(new_type),
         span: field.span,
     }
 }
