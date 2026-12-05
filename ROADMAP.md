@@ -347,7 +347,8 @@ Unified-run tasks:
   classes, roles), collect full reference edges only for changed sources, and
   build `Project` with `from_parts`; reports are filtered to the selected files.
 - [x] Add a persistent symbol/reference cache (`--cache-dir`, `facts-v3.json`)
-  with changed-file reuse, a complete cached graph, and build-file invalidation.
+  with changed-file reuse, a complete cached graph, build-file invalidation,
+  size/mtime validation, pruning, and cache statistics.
 - [ ] Add cache stats/eviction, explicit local/global rule classification with
   skipped-rule warnings, and full-check triggers for all module metadata changes.
   A cold run still parses every file.

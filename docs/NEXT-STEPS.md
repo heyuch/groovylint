@@ -81,8 +81,9 @@ cargo test -p groovylint-rules --test codenarc_fixtures
       `ResolvedClassFact` is pending if callers need the separation explicitly.
 - [x] `Project` keys all declarations by `(module, fqn)` (`class_ids` /
       `ClassId`), keeps a unique-FQN compatibility view, and exposes
-      `ambiguous_classes` plus `class_by_id`. Same-named classes no longer
-      overwrite each other.
+      `ambiguous_classes` plus `class_by_id`. Class target nodes and method node
+      IDs use the module-qualified key when an FQN is ambiguous; diagnostics use
+      the correct source path.
 - [x] `MethodFact::id()` includes written parameter types, and `parameter_types`
       is part of the fact. Same-arity overloads no longer collide.
 
@@ -123,9 +124,9 @@ cargo test -p groovylint-rules --test codenarc_fixtures
 - [ ] Measure whether a declaration-only pass can avoid full AST parsing; until
       then it saves reference collection but still parses every file.
 - [x] Persistent symbol/reference cache with changed-file reuse, a complete
-      cached graph, build-file invalidation, metadata validation, deterministic
-      pruning, and cache hit/miss/invalidated statistics. Dependency-level
-      invalidation is still pending.
+      cached graph, build-file invalidation, size+mtime metadata validation,
+      deterministic pruning, and cache hit/miss/invalidated statistics.
+      Dependency-level invalidation is still pending.
 
 ## P3 — plugin / meta
 

@@ -27,6 +27,19 @@ impl ClassId {
             fqn: fqn.into(),
         }
     }
+
+    /// Canonical key used when an FQN is ambiguous across modules.
+    #[must_use]
+    pub fn node_key(&self) -> String {
+        format!("{}::{}", self.module, self.fqn)
+    }
+
+    /// Parses the key produced by [`ClassId::node_key`].
+    #[must_use]
+    pub fn from_node_key(key: &str) -> Option<Self> {
+        let (module, fqn) = key.split_once("::")?;
+        Some(Self::new(module, fqn))
+    }
 }
 
 /// Identity of a method declaration, including written parameter types.
@@ -199,6 +212,18 @@ impl MethodFact {
             name: self.name.clone(),
             parameter_types: self.parameter_types.clone(),
         }
+    }
+
+    /// Signature without the owner FQN: `name(String,Integer)`.
+    #[must_use]
+    pub fn signature(&self) -> String {
+        format!("{}({})", self.name, self.parameter_types.join(","))
+    }
+
+    /// Node key for a class identity (FQN for unique classes, key for ambiguous).
+    #[must_use]
+    pub fn id_for(&self, class_node: &str) -> String {
+        format!("{class_node}#{}", self.signature())
     }
 }
 

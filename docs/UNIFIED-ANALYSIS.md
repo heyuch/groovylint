@@ -331,8 +331,9 @@ stale accounting is scoped to those files.
 A fact cache is now available with `--cache-dir`. A cold run writes
 `facts-v3.json`; a later changed run parses only selected files and reuses cached
 `FileSymbols` and `FileReferences` for the rest, so the project graph stays
-complete. Build-file changes bypass the cache. Local/global rule metadata and
-cache eviction remain pending.
+complete. Build-file changes bypass the cache. Entries carry size/mtime stamps,
+stale entries are pruned, and the CLI reports hit/miss/invalidated counts.
+Local/global rule metadata remains pending.
 
 Implementation order:
 

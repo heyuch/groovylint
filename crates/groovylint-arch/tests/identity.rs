@@ -102,3 +102,42 @@ fn project_can_be_built_from_all_symbols_and_changed_references() {
         Some("claim:claim-domain")
     );
 }
+
+#[test]
+fn ambiguous_classes_are_distinct_architecture_nodes() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    fs::write(root.join("build.gradle"), "").expect("root build");
+    let a = module(
+        root,
+        "a/src/main/groovy/com/acme/Foo.groovy",
+        "a",
+        "package com.acme\nclass Foo {}\n",
+    );
+    let b = module(
+        root,
+        "b/src/main/groovy/com/acme/Foo.groovy",
+        "b",
+        "package com.acme\nclass Foo {}\n",
+    );
+    let project = Project::new(root, vec![a, b]);
+    let config = groovylint_arch::parse(
+        r#"
+version = 1
+[targets.foo]
+type = "class"
+name = "Foo"
+[[rule]]
+id = "foo-must-be-deprecated"
+target = "foo"
+[rule.must]
+annotatedWith = ["Deprecated"]
+"#,
+    )
+    .expect("config");
+    let findings = groovylint_arch::check(&config, &project);
+    assert_eq!(findings.len(), 2, "{findings:?}");
+    let paths: std::collections::BTreeSet<_> =
+        findings.iter().map(|finding| &finding.path).collect();
+    assert_eq!(paths.len(), 2);
+}

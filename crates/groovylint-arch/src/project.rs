@@ -149,7 +149,10 @@ impl Project {
                 });
             }
             for reference in &file.references {
-                let Some(class) = project.classes.get(&reference.from) else {
+                let Some(class) = project
+                    .class_ids
+                    .get(&ClassId::new(file.module.clone(), reference.from.clone()))
+                else {
                     continue;
                 };
                 let resolved = resolve_type(
@@ -161,9 +164,15 @@ impl Project {
                 if let Some(package) = package_of(&resolved) {
                     project.packages.insert(package);
                 }
+                let from = project.class_node_for(class);
+                let to = if project.classes.contains_key(&resolved) {
+                    resolved.clone()
+                } else {
+                    resolved
+                };
                 project.edges.push(Edge {
-                    from: reference.from.clone(),
-                    to: resolved,
+                    from,
+                    to,
                     kind: reference.kind,
                     span: reference.span,
                     path: file.path.clone(),
@@ -534,9 +543,25 @@ impl Project {
         ancestors
     }
 
-    /// Returns a class fact by fully-qualified name.
+    /// Returns a class fact by unique FQN or by a `ClassId::node_key` for an
+    /// ambiguous FQN.
     #[must_use]
     pub fn class(&self, name: &str) -> Option<&ClassFact> {
-        self.classes.get(name)
+        if let Some(id) = ClassId::from_node_key(name) {
+            self.class_ids.get(&id)
+        } else {
+            self.classes.get(name)
+        }
+    }
+
+    /// Node identity for a class: FQN when unique, module-qualified key when
+    /// ambiguous.
+    #[must_use]
+    pub fn class_node_for(&self, class: &ClassFact) -> String {
+        if self.ambiguous_classes.contains(&class.fqn) {
+            class.id().node_key()
+        } else {
+            class.fqn.clone()
+        }
     }
 }

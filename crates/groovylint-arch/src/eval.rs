@@ -242,12 +242,20 @@ impl Evaluator<'_> {
         match target_type {
             TargetType::Module => self.project.module_ids(),
             TargetType::Package => self.project.packages.iter().cloned().collect(),
-            TargetType::Class => self.project.classes.keys().cloned().collect(),
+            TargetType::Class => self
+                .project
+                .class_ids
+                .values()
+                .map(|class| self.project.class_node_for(class))
+                .collect(),
             TargetType::Method => self
                 .project
-                .classes
+                .class_ids
                 .values()
-                .flat_map(|class| class.methods.iter().map(MethodFact::id))
+                .flat_map(|class| {
+                    let node = self.project.class_node_for(class);
+                    class.methods.iter().map(move |method| method.id_for(&node))
+                })
                 .collect(),
         }
     }
@@ -375,7 +383,7 @@ impl Evaluator<'_> {
                         .clone()
                         .unwrap_or_else(|| "(default)".to_string()),
                 ),
-                TargetType::Class => Some(class.fqn.clone()),
+                TargetType::Class => Some(node.to_string()),
                 TargetType::Method => None,
             }
         } else if self.project.packages.contains(node) {
@@ -411,13 +419,12 @@ impl Evaluator<'_> {
     }
 
     fn method(&self, node: &str) -> Option<&MethodFact> {
-        let (owner, _) = node.split_once('#')?;
+        let (owner, signature) = node.split_once('#')?;
         self.project
-            .classes
-            .get(owner)?
+            .class(owner)?
             .methods
             .iter()
-            .find(|method| method.id() == node)
+            .find(|method| method.signature() == signature)
     }
 
     /// Builds the edge index for one source granularity, once.
@@ -456,8 +463,12 @@ impl Evaluator<'_> {
         }
         let nodes = self.target_nodes(&reference);
         nodes.iter().any(|node| {
-            type_matches(node, &TypeValue(written.to_string()))
-                || type_matches(written, &TypeValue(node.clone()))
+            let fqn = self
+                .project
+                .class(node)
+                .map_or(node.as_str(), |class| class.fqn.as_str());
+            type_matches(fqn, &TypeValue(written.to_string()))
+                || type_matches(written, &TypeValue(fqn.to_string()))
         })
     }
 
@@ -756,8 +767,9 @@ impl Evaluator<'_> {
             let Some(class) = self.project.class(node).cloned() else {
                 continue;
             };
+            let class_node = self.project.class_node_for(&class);
             for method in &class.methods {
-                let method_id = method.id();
+                let method_id = method.id_for(&class_node);
                 if !predicates
                     .iter()
                     .all(|predicate| self.matches_method_predicate(method, &method_id, predicate))
@@ -783,8 +795,9 @@ impl Evaluator<'_> {
             let Some(class) = self.project.class(node).cloned() else {
                 continue;
             };
+            let class_node = self.project.class_node_for(&class);
             for method in &class.methods {
-                let method_id = method.id();
+                let method_id = method.id_for(&class_node);
                 let matches = match_
                     .iter()
                     .all(|predicate| self.matches_method_predicate(method, &method_id, predicate));
@@ -1270,7 +1283,7 @@ impl Evaluator<'_> {
         match target_type {
             TargetType::Class => self.project.class(node).map_or_else(
                 || (self.project.root.clone(), Span::empty(0)),
-                |class| self.class_location(&class.fqn, class.span),
+                |class| self.class_location_node(node, class.span),
             ),
             TargetType::Method => self.method(node).map_or_else(
                 || (self.project.root.clone(), Span::empty(0)),
@@ -1302,6 +1315,17 @@ impl Evaluator<'_> {
             || (self.project.root.clone(), span),
             |path| (path.to_path_buf(), span),
         )
+    }
+
+    fn class_location_node(&self, node: &str, span: Span) -> (PathBuf, Span) {
+        if let Some(class) = self.project.class(node) {
+            self.project.path_for_class_id(&class.id()).map_or_else(
+                || (self.project.root.clone(), span),
+                |path| (path.to_path_buf(), span),
+            )
+        } else {
+            self.class_location(node, span)
+        }
     }
 
     fn is_excepted(rule: &Rule, node: &str) -> bool {
