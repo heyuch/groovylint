@@ -1,1 +1,1 @@
-def doSomething($badType parm) { }
+def doSomething(ArrayList parm) { }

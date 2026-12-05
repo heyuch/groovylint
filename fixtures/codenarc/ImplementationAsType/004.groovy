@@ -1,5 +1,5 @@
 
                 class MyClass {
-                    MyClass($badType parm) { }
+                    MyClass(ArrayList parm) { }
                 }
                 

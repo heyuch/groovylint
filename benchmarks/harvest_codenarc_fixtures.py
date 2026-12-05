@@ -307,6 +307,11 @@ def case_from_assertion(block: str, match: re.Match[str], rule_name: str,
             return None
     if '\\$' not in body:
         body = interpolate(body)
+    # The ImplementationAsType tests build snippets inside a GString loop over
+    # the bad type list. The harvester cannot expand that loop, so use one
+    # representative BAD_TYPES entry instead of leaving `$badType` in the corpus.
+    if rule_name == 'ImplementationAsType':
+        body = body.replace('$badType', 'ArrayList')
 
     if expected_count == 0:
         return body, []

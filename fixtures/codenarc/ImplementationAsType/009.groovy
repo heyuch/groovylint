@@ -1,5 +1,5 @@
 
                 class MyClass {
-                    $badType someField
+                    ArrayList someField
                 }
                 

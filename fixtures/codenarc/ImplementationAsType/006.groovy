@@ -1,1 +1,1 @@
-$badType doSomething() { }
+ArrayList doSomething() { }

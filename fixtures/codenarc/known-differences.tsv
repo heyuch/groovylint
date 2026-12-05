@@ -68,13 +68,6 @@ IllegalPackageReference/*	other-line: the rule fires but on a different line
 IllegalRegex/*	missed: we do not report this case yet
 IllegalString/*	missed: we do not report this case yet
 IllegalSubclass/*	missed: we do not report this case yet
-ImplementationAsType/003.groovy	missed: we do not report this case yet
-ImplementationAsType/004.groovy	missed: we do not report this case yet
-ImplementationAsType/005.groovy	ours-parser: our parser rejects this syntax
-ImplementationAsType/006.groovy	missed: we do not report this case yet
-ImplementationAsType/007.groovy	missed: we do not report this case yet
-ImplementationAsType/008.groovy	missed: we do not report this case yet
-ImplementationAsType/009.groovy	missed: we do not report this case yet
 ImplicitClosureParameter/*	false-positive: we report a case CodeNarc allows
 InconsistentPropertySynchronization/*	missed: we do not report this case yet
 Indentation/006.groovy	other-line: the rule fires but on a different line

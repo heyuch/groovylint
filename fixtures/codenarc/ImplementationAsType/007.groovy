@@ -1,5 +1,5 @@
 
                 def myMethod() {
-                    $badType someVariable = null
+                    ArrayList someVariable = null
                 }
                 

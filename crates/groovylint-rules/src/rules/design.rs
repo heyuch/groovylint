@@ -1,6 +1,7 @@
 //! `CodeNarc` design and exception rules.
 
 use groovylint_core::Severity;
+use groovylint_semantics::{FactPlan, FileFacts, ReferenceKind};
 use groovylint_syntax::ast::{
     AssignOp, Block, ClassDecl, ClassKind, Expr, ExprKind, Item, Literal, MethodDecl, Stmt, UnaryOp,
 };
@@ -452,50 +453,74 @@ impl AstRule for FinalClassWithProtectedMemberRule {
 /// Flags code that uses implementation types instead of interfaces.
 pub struct ImplementationAsTypeRule;
 
-impl Rule for ImplementationAsTypeRule {}
-
-impl AstRule for ImplementationAsTypeRule {
-    fn interests(&self) -> NodeMask {
-        NodeMask::of(NodeKind::Field)
+impl Rule for ImplementationAsTypeRule {
+    fn facts(&self) -> Option<FactPlan> {
+        Some(FactPlan::CLASSES.union(FactPlan::TYPE_REFS))
     }
+}
 
-    fn enter(
-        &mut self,
-        node: NodeRef<'_>,
-        _context: &FileContext<'_>,
-        sink: &mut DiagnosticSink<'_>,
-    ) {
-        let NodeRef::Field(field) = node else {
+impl FileRule for ImplementationAsTypeRule {
+    fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
+        let Some(facts) = context.facts else {
             return;
         };
-        let Some(type_name) = &field.type_name else {
-            return;
-        };
-        let simple = simple_name(type_name);
+        report_implementation_types(facts, sink);
+    }
+}
+
+fn report_implementation_types(facts: &FileFacts, sink: &mut DiagnosticSink<'_>) {
+    for reference in &facts.references {
+        if !matches!(
+            reference.kind,
+            ReferenceKind::FieldType
+                | ReferenceKind::ReturnType
+                | ReferenceKind::ParamType
+                | ReferenceKind::LocalType
+                | ReferenceKind::ClosureParam
+        ) {
+            continue;
+        }
+        let simple = implementation_name(&reference.to);
         if !IMPLEMENTATIONS.contains(&simple) {
-            return;
+            continue;
         }
         sink.report(
-            field.span,
+            reference.span,
             format!(
-                "The field {} is declared with the implementation type {simple}",
-                field.name
+                "The type {} should be replaced with an interface or more general parent class",
+                reference.to
             ),
         );
     }
 }
 
+fn implementation_name(type_name: &str) -> &str {
+    let base = type_name.split(['<', '[']).next().unwrap_or(type_name);
+    base.rsplit('.').next().unwrap_or(base).trim()
+}
+
 const IMPLEMENTATIONS: &[&str] = &[
     "ArrayList",
+    "GregorianCalendar",
     "HashMap",
     "HashSet",
+    "Hashtable",
     "LinkedHashMap",
     "LinkedHashSet",
     "LinkedList",
     "TreeMap",
     "TreeSet",
     "Vector",
-    "Hashtable",
+    "CopyOnWriteArrayList",
+    "CopyOnWriteArraySet",
+    "ConcurrentHashMap",
+    "ArrayBlockingQueue",
+    "ConcurrentLinkedQueue",
+    "DelayQueue",
+    "LinkedBlockingQueue",
+    "PriorityBlockingQueue",
+    "PriorityQueue",
+    "SynchronousQueue",
     "StringBuffer",
 ];
 
@@ -2412,7 +2437,7 @@ pub fn design_descriptors() -> Vec<RuleDescriptor> {
                 Severity::Info,
                 "ImplementationAsType design rule.",
             ),
-            || RuleInstanceImpl::Ast(Box::new(ImplementationAsTypeRule)),
+            || RuleInstanceImpl::File(Box::new(ImplementationAsTypeRule)),
         ),
         descriptor(
             RuleMeta::new(

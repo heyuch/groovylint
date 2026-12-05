@@ -1,1 +1,1 @@
-def closure = { $badType parm ->  }
+def closure = { ArrayList parm ->  }
