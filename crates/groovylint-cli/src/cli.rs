@@ -86,6 +86,10 @@ pub struct AnalyzeArgs {
     #[arg(long)]
     pub show_baselined: bool,
 
+    /// Persistent symbol cache directory for architecture analysis.
+    #[arg(long, value_name = "DIR")]
+    pub cache_dir: Option<PathBuf>,
+
     /// Restrict the analysis to files the branch changed.
     #[command(flatten)]
     pub changed: ChangedArgs,
@@ -124,6 +128,10 @@ pub struct CheckArgs {
     #[arg(long)]
     pub show_baselined: bool,
 
+    /// Persistent symbol cache directory for architecture analysis.
+    #[arg(long, value_name = "DIR")]
+    pub cache_dir: Option<PathBuf>,
+
     /// Restrict the analysis to files the branch changed.
     #[command(flatten)]
     pub changed: ChangedArgs,
@@ -159,6 +167,10 @@ pub struct ArchArgs {
     /// Also print findings accepted by the baseline.
     #[arg(long)]
     pub show_baselined: bool,
+
+    /// Persistent symbol cache directory for architecture analysis.
+    #[arg(long, value_name = "DIR")]
+    pub cache_dir: Option<PathBuf>,
 
     /// Restrict the analysis to files the branch changed.
     #[command(flatten)]
@@ -214,6 +226,10 @@ pub struct NullcheckArgs {
     /// Also print findings accepted by the baseline.
     #[arg(long)]
     pub show_baselined: bool,
+
+    /// Persistent symbol cache directory for architecture analysis.
+    #[arg(long, value_name = "DIR")]
+    pub cache_dir: Option<PathBuf>,
 
     /// Restrict the analysis to files the branch changed.
     #[command(flatten)]

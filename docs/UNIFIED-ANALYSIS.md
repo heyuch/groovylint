@@ -326,9 +326,12 @@ new rule cannot accidentally run in a mode where its inputs are incomplete.
 The first foundation is implemented: changed architecture runs a full symbol
 pass (`FileSymbols`) and collects references only for selected files, then builds
 `Project::from_parts`. Reports are filtered to the selected files, and baseline
-stale accounting is scoped to those files. Persistent symbol caching and
-local/global rule metadata remain pending, so the operation still parses every
-file on a cold run.
+stale accounting is scoped to those files.
+
+A declaration-symbol cache is now available with `--cache-dir`. A cold run writes
+`symbols-v1.json`; a later changed run parses only selected files and reuses the
+cached `FileSymbols` for the rest. Build-file changes bypass the cache. Reference
+caching and local/global rule metadata remain pending.
 
 Implementation order:
 

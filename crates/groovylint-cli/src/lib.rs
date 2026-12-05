@@ -1,11 +1,13 @@
 //! Command-line interface for `groovylint`.
 
 mod baseline;
+mod cache;
 mod changed;
 mod cli;
 mod discovery;
 mod report;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -46,6 +48,7 @@ struct AnalysisRequest {
     threads: Option<usize>,
     baseline: Option<PathBuf>,
     show_baselined: bool,
+    cache_dir: Option<PathBuf>,
     keep_empty_reports: bool,
     changed: changed::ChangedArgs,
 }
@@ -87,6 +90,7 @@ impl AnalysisRequest {
             threads: args.threads,
             baseline: args.baseline.clone(),
             show_baselined: args.show_baselined,
+            cache_dir: args.cache_dir.clone(),
             keep_empty_reports: true,
             changed: args.changed.clone(),
         }
@@ -107,6 +111,7 @@ impl AnalysisRequest {
             threads: args.threads,
             baseline: args.baseline.clone(),
             show_baselined: args.show_baselined,
+            cache_dir: args.cache_dir.clone(),
             keep_empty_reports: true,
             changed: args.changed.clone(),
         }
@@ -123,6 +128,7 @@ impl AnalysisRequest {
             threads: args.threads,
             baseline: args.baseline.clone(),
             show_baselined: args.show_baselined,
+            cache_dir: args.cache_dir.clone(),
             keep_empty_reports: false,
             changed: args.changed.clone(),
         }
@@ -152,6 +158,7 @@ impl AnalysisRequest {
             threads: args.threads,
             baseline: args.baseline.clone(),
             show_baselined: args.show_baselined,
+            cache_dir: args.cache_dir.clone(),
             keep_empty_reports: true,
             changed: args.changed.clone(),
         }
@@ -311,16 +318,39 @@ fn collect_analysis(
         .build()
         .context("failed to create worker thread pool")?;
 
+    let build_changed = selected_set.iter().any(|path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| matches!(name, "build.gradle" | "settings.gradle"))
+    });
+    let cache = request
+        .cache_dir
+        .as_ref()
+        .map(|path| cache::SymbolCache::new(cache::normalize_dir(path)));
+    let cached = if build_changed {
+        BTreeMap::new()
+    } else {
+        cache
+            .as_ref()
+            .map_or_else(BTreeMap::new, cache::SymbolCache::load)
+    };
+    let parse_files: Vec<PathBuf> = files
+        .iter()
+        .filter(|path| selected_set.contains(*path) || !cached.contains_key(*path))
+        .cloned()
+        .collect();
+
     let outcomes = pool.install(|| {
-        files
+        parse_files
             .par_iter()
             .map(|path| {
+                let selected_path = selected_set.contains(path);
                 analyze_unified_file(
                     path,
-                    engine.as_ref(),
+                    selected_path.then_some(engine.as_ref()).flatten(),
                     facts_engine,
                     arch_plan,
-                    null.is_some(),
+                    selected_path && null.is_some(),
                     null.map_or(
                         groovylint_analysis::nullability::Mode::Conservative,
                         |null| null.mode,
@@ -334,21 +364,38 @@ fn collect_analysis(
             .collect::<Result<Vec<_>>>()
     })?;
 
-    let facts: Vec<_> = outcomes
-        .iter()
-        .filter_map(|outcome| outcome.facts.clone())
+    let outcomes_by_path: BTreeMap<PathBuf, UnifiedFileOutcome> = outcomes
+        .into_iter()
+        .map(|outcome| (outcome.source.path().to_path_buf(), outcome))
         .collect();
-    let symbols: Vec<_> = facts
-        .iter()
-        .map(groovylint_arch::FileFacts::symbols)
+    let mut symbols = Vec::with_capacity(files.len());
+    for path in &files {
+        if let Some(cached) = cached.get(path)
+            && !selected_set.contains(path)
+        {
+            symbols.push(cached.clone());
+        } else if let Some(outcome) = outcomes_by_path.get(path)
+            && let Some(facts) = &outcome.facts
+        {
+            symbols.push(facts.symbols());
+        }
+    }
+    let facts: Vec<_> = outcomes_by_path
+        .values()
+        .filter_map(|outcome| outcome.facts.clone())
         .collect();
     let references: Vec<_> = facts
         .iter()
         .filter(|facts| selected_set.contains(&facts.path))
         .map(groovylint_arch::FileFacts::reference_facts)
         .collect();
-    let mut by_path: std::collections::BTreeMap<PathBuf, FileReport> = outcomes
-        .into_iter()
+    if let Some(cache) = &cache
+        && let Err(error) = cache.save(symbols.clone())
+    {
+        eprintln!("warning: failed to write symbol cache: {error:#}");
+    }
+    let mut by_path: BTreeMap<PathBuf, FileReport> = outcomes_by_path
+        .into_values()
         .filter(|outcome| selected_set.contains(outcome.source.path()))
         .map(|outcome| {
             (

@@ -402,6 +402,9 @@ dependencies = [
 [[package]]
 name = "groovylint-core"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "groovylint-rules"
@@ -420,6 +423,7 @@ version = "0.1.0"
 dependencies = [
  "groovylint-core",
  "groovylint-syntax",
+ "serde",
 ]
 
 [[package]]
@@ -427,6 +431,7 @@ name = "groovylint-syntax"
 version = "0.1.0"
 dependencies = [
  "groovylint-core",
+ "serde",
 ]
 
 [[package]]

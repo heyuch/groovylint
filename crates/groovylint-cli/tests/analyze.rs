@@ -254,3 +254,117 @@ fn changed_files_baseline_does_not_mark_unchanged_entries_stale() {
         .expect("changed baseline");
     assert!(check.status.success(), "{check:?}");
 }
+
+#[test]
+fn symbol_cache_is_written_and_reused_for_changed_architecture() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let cache = temp.path().join("cache");
+    let changed_list = temp.path().join("changed.txt");
+    let root = fixture();
+    let config = root.join("architecture.toml");
+    let policy_api =
+        root.join("policy/policy-api/src/main/groovy/com/acme/policy/api/PolicyApi.groovy");
+    fs::write(&changed_list, format!("{}\n", policy_api.display())).expect("changed list");
+
+    let full = binary()
+        .args([
+            "arch",
+            "--config",
+            config.to_str().expect("config"),
+            "--cache-dir",
+            cache.to_str().expect("cache"),
+            "--format",
+            "json",
+        ])
+        .arg(&root)
+        .output()
+        .expect("full");
+    assert!(
+        full.status.success() || full.status.code() == Some(1),
+        "{full:?}"
+    );
+    assert!(cache.join("symbols-v1.json").exists(), "cache file missing");
+
+    let changed = binary()
+        .args([
+            "arch",
+            "--config",
+            config.to_str().expect("config"),
+            "--cache-dir",
+            cache.to_str().expect("cache"),
+            "--changed-files",
+            changed_list.to_str().expect("changed"),
+            "--format",
+            "json",
+        ])
+        .arg(&root)
+        .output()
+        .expect("changed");
+    assert_eq!(changed.status.code(), Some(1));
+    let json: serde_json::Value = serde_json::from_slice(&changed.stdout).expect("json");
+    assert!(count_findings(&json) > 0);
+}
+
+#[test]
+fn changed_run_with_cache_does_not_parse_unchanged_files() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path().join("monorepo");
+    copy_tree(&fixture(), &root);
+    let cache = temp.path().join("cache");
+    let config = root.join("architecture.toml");
+    let full = binary()
+        .args([
+            "arch",
+            "--config",
+            config.to_str().expect("config"),
+            "--cache-dir",
+            cache.to_str().expect("cache"),
+        ])
+        .arg(&root)
+        .output()
+        .expect("full");
+    assert!(
+        full.status.success() || full.status.code() == Some(1),
+        "{full:?}"
+    );
+
+    // An invalid unchanged file must not be parsed by the changed run.
+    fs::write(
+        root.join("claim/claim-domain/src/main/groovy/com/acme/claim/domain/Claim.groovy"),
+        "this is not valid groovy {{{\n",
+    )
+    .expect("break unchanged");
+    let changed_list = temp.path().join("changed.txt");
+    let policy_api =
+        root.join("policy/policy-api/src/main/groovy/com/acme/policy/api/PolicyApi.groovy");
+    fs::write(&changed_list, format!("{}\n", policy_api.display())).expect("changed");
+    let changed = binary()
+        .args([
+            "arch",
+            "--config",
+            config.to_str().expect("config"),
+            "--cache-dir",
+            cache.to_str().expect("cache"),
+            "--changed-files",
+            changed_list.to_str().expect("changed"),
+            "--format",
+            "json",
+        ])
+        .arg(&root)
+        .output()
+        .expect("changed");
+    assert_eq!(changed.status.code(), Some(1), "{changed:?}");
+    let json: serde_json::Value = serde_json::from_slice(&changed.stdout).expect("json");
+    let diagnostics: Vec<_> = json["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .flat_map(|file| file["diagnostics"].as_array().expect("diagnostics"))
+        .collect();
+    assert!(
+        diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic["rule"] != "ParseError"),
+        "{diagnostics:?}"
+    );
+}

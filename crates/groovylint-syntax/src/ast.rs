@@ -5,6 +5,7 @@
 //! syntax-level rules; semantic information is added by later analysis layers.
 
 use groovylint_core::Span;
+use serde::{Deserialize, Serialize};
 
 /// An annotation attached to a declaration.
 #[derive(Clone, Debug)]
@@ -68,7 +69,7 @@ pub enum Item {
 }
 
 /// The kind of a type declaration.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum ClassKind {
     /// `class`
     Class,

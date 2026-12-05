@@ -7,12 +7,13 @@ use groovylint_syntax::ast::{
     Annotation, Block, ClassDecl, ClassKind as AstClassKind, Expr, ExprKind, Item, Literal,
     MethodDecl, Script, Stmt,
 };
+use serde::{Deserialize, Serialize};
 
 /// Identity of a class declaration in the project.
 ///
 /// A bare FQN is not unique: the same class name can exist in two modules (and
 /// in generated/source overlap). The module is part of the identity.
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct ClassId {
     pub module: String,
     pub fqn: String,
@@ -29,7 +30,7 @@ impl ClassId {
 }
 
 /// Identity of a method declaration, including written parameter types.
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct MethodId {
     pub class: ClassId,
     pub name: String,
@@ -37,7 +38,7 @@ pub struct MethodId {
 }
 
 /// Identity of a field declaration.
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct FieldId {
     pub class: ClassId,
     pub name: String,
@@ -97,7 +98,7 @@ impl FactPlan {
 }
 
 /// One import declaration.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ImportFact {
     pub path: String,
     pub alias: Option<String>,
@@ -106,7 +107,7 @@ pub struct ImportFact {
 }
 
 /// One annotation on a declaration.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct AnnotationFact {
     /// The name as written, usually a simple name.
     pub name: String,
@@ -129,7 +130,7 @@ impl AnnotationFact {
 }
 
 /// A field declaration.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct FieldFact {
     pub owner: String,
     pub name: String,
@@ -141,7 +142,7 @@ pub struct FieldFact {
 
 /// The shape of one `return` expression, kept for rules that constrain what a method
 /// may answer with rather than what it declares.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum ReturnKind {
     /// `return null`
     Null,
@@ -161,7 +162,7 @@ pub enum ReturnKind {
 }
 
 /// A method or constructor declaration.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MethodFact {
     pub owner: String,
     pub name: String,
@@ -202,7 +203,7 @@ impl MethodFact {
 }
 
 /// One method parameter.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ParameterFact {
     pub name: String,
     pub type_name: Option<String>,
@@ -210,7 +211,7 @@ pub struct ParameterFact {
 }
 
 /// A class-like declaration.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ClassFact {
     pub fqn: String,
     pub name: String,
@@ -235,7 +236,7 @@ impl ClassFact {
 }
 
 /// A written type reference from a class.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ReferenceFact {
     pub from: String,
     pub to: String,
@@ -244,7 +245,7 @@ pub struct ReferenceFact {
 }
 
 /// Why a type name appeared in a class.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum ReferenceKind {
     Extends,
     Implements,
@@ -271,7 +272,7 @@ pub struct FileFacts {
 }
 
 /// Pure declaration facts for one file.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct FileSymbols {
     pub path: PathBuf,
     pub module: String,
@@ -281,7 +282,7 @@ pub struct FileSymbols {
 }
 
 /// Pure reference facts for one file.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct FileReferences {
     pub path: PathBuf,
     pub module: String,
