@@ -67,8 +67,8 @@ out of scope.
 
 Architecture note: the analyzer now shares per-file facts/CFG through
 `groovylint-semantics`. `Rule::facts()` lets rules request an opt-in plan;
-`MissingOverrideAnnotation`, the JDBC reference rules, `Indentation` and the
-logger rules are the first consumers. See
+`MissingOverrideAnnotation`, the JDBC reference rules, `Indentation`, the
+logger rules and `NoJavaUtilDate` are the first consumers. See
 [CODENARC-FINAL-REVIEW.md](CODENARC-FINAL-REVIEW.md#architecture-impact-2026-12-05).
 
 Known differences, by cause:

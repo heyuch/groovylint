@@ -53,8 +53,10 @@ names, catch/closure types and script-level references, and imports carry
 suppression metadata. `FactPlan::CONTAINERS`/`FileFacts.collections` now feeds
 the shared `ContainerIndex`, which `Indentation` consumes. Logger rules now
 consume `FieldFact.initializer` instead of walking field initializer ASTs.
-`CACHE_VERSION` moved to 6 for the changed fact format. Next migration: date
-rules and a project-level `ImplementationAsType` index.
+`LocalFact` / initializer-type facts now drive `NoJavaUtilDate`, and the logger
+rules consume `FieldFact.initializer`. `CACHE_VERSION` moved to 7 for the
+changed fact format. Next migration: a project-level `ImplementationAsType`
+index.
 
 ## Phase 1: trivia / token stream
 

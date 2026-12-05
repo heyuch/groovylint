@@ -90,8 +90,9 @@ also carry `suppressed_rules`. `FactPlan::CONTAINERS` and
 `FileFacts.collections` feed the shared `ContainerIndex`; `Indentation` is the
 first container consumer. `FieldFact.initializer` carries a compact call shape
 for initializer-driven rules; the multiple/logger-modifier/different-class
-logger rules consume it. Because the serialized fact format changed, the
-architecture cache version is now 6 (`facts-v6.json`).
+logger rules consume it. `LocalFact` and initializer-type facts drive
+`NoJavaUtilDate`. Because the serialized fact format changed, the architecture
+cache version is now 7 (`facts-v7.json`).
 
 ## 3. CLI shape
 

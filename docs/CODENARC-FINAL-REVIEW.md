@@ -46,17 +46,20 @@ Effect on CodeNarc rules:
   initializer. `MultipleLoggers`, `LoggerWithWrongModifiers` and
   `LoggerForDifferentClass` are FileRules consuming that shape from
   `ClassFact.fields`.
-- The fact cache format changed again; `CACHE_VERSION` moved to 6 and the cache
-  file is now `facts-v6.json`.
+- `LocalFact` now records local/top-level declarations and their constructed
+  initializer types; `FieldFact.initializer_type` does the same for fields.
+  `NoJavaUtilDate` consumes these facts for declarations while retaining a
+  small AST visitor for `Date.parse`/`Date.UTC` static calls.
+- The fact cache format changed again; `CACHE_VERSION` moved to 7 and the cache
+  file is now `facts-v7.json`.
 - The first consumers are covered by engine-level tests proving that facts are
   collected without an external facts plan.
 - AST/token rules still do not receive facts because the collector finishes
   after the shared AST traversal.
 
 This is safe for parity and gives the semantics layer an opt-in path without
-making fact collection mandatory. Remaining migrations: date resolution and a project-level type index for
-`ImplementationAsType`. The local `ContainerIndex` and logger migrations are
-complete.
+making fact collection mandatory. Remaining migration: a project-level type index for `ImplementationAsType`.
+The local `ContainerIndex`, logger and date declaration migrations are complete.
 
 ## Remaining differences by kind
 
@@ -141,6 +144,8 @@ annotations before imports, try resources, empty statements) are fixed.
   local type-reference walker is removed from their path.
 - Logger rules consume `FieldFact.initializer`; their AST/ClassStack setup was
   replaced by FileFacts class/field traversal.
+- `NoJavaUtilDate` consumes `LocalFact` and `FieldFact` declaration/initializer
+  facts; only its static-call check still walks the AST.
 - `ImplementationAsType` cannot progress on the harvested fixtures because
   they contain only `$badType`; the rule still needs a real type/interface
   index for future fixtures.
