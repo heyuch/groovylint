@@ -4,9 +4,9 @@
 
 | Metric | Count |
 | --- | ---: |
-| Matching cases | 2665 |
-| Known differences | 151 |
-| Blocked by our parser | 12 |
+| Matching cases | 2672 |
+| Known differences | 144 |
+| Blocked by our parser | 11 |
 | Cases for rules we do not implement | 143 |
 | Goal-start remaining cases | 371 |
 
@@ -22,7 +22,7 @@ split symbol/reference and cache identity work into `groovylint-arch`, and made
 
 Effect on CodeNarc rules:
 
-- Fixture result improved slightly to **2665 match / 151 known / 12
+- Fixture result improved slightly to **2672 match / 144 known / 11
   parser-blocked**; the improvement is import suppression and complete
   type-reference facts, not a rule weakening.
 - `cargo test --workspace --all-features` passes.
@@ -58,24 +58,25 @@ Effect on CodeNarc rules:
   after the shared AST traversal.
 
 This is safe for parity and gives the semantics layer an opt-in path without
-making fact collection mandatory. Remaining migration: a project-level type index for `ImplementationAsType`.
-The local `ContainerIndex`, logger and date declaration migrations are complete.
+making fact collection mandatory. P1 is complete: the local `ContainerIndex`, logger, date and
+`ImplementationAsType` migrations are done. `ImplementationAsType` consumes
+declaration type references from `FileFacts`; its six harvested `$badType`
+fixtures were repaired in the harvester to use a representative real type.
 
 ## Remaining differences by kind
 
 | Kind | Count | Meaning |
 | --- | ---: | --- |
-| `missed` | 63 | CodeNarc reports; we do not |
+| `missed` | 57 | CodeNarc reports; we do not |
 | `false-positive` | 47 | We report; CodeNarc allows |
 | `other-line` | 29 | Both report, line attribution differs |
-| `ours-parser` | 12 | Parser rejects the fixture syntax |
+| `ours-parser` | 11 | Parser rejects the fixture syntax |
 
 ## Largest remaining rules
 
 | Rule | Cases | Primary cause |
 | --- | ---: | --- |
 | `Indentation` | 8 | remaining state-machine/suppression edge cases |
-| `ImplementationAsType` | 7 | six fixtures contain only the `$badType` placeholder; one is parser-blocked |
 | `ClosureAsLastMethodParameter` | 4 | closure/call-shape analysis |
 | `IfStatementCouldBeTernary` | 4 | block/line attribution and safe rewrite checks |
 | `InconsistentPropertySynchronization` | 4 | field/accessor synchronization analysis |
@@ -146,9 +147,10 @@ annotations before imports, try resources, empty statements) are fixed.
   replaced by FileFacts class/field traversal.
 - `NoJavaUtilDate` consumes `LocalFact` and `FieldFact` declaration/initializer
   facts; only its static-call check still walks the AST.
-- `ImplementationAsType` cannot progress on the harvested fixtures because
-  they contain only `$badType`; the rule still needs a real type/interface
-  index for future fixtures.
+- `ImplementationAsType` is a FileRule consuming declaration-type
+  `ReferenceFact`s (`FieldType`, `ReturnType`, `ParamType`, `LocalType`,
+  `ClosureParam`). The harvester now substitutes the unexpanded `$badType`
+  loop placeholder with `ArrayList`, matching CodeNarc's real test data.
 - Logger/JDBC/date rules are still partly name-based rather than resolved
   against imports and inheritance.
 - Several rules need field/accessor ordering and synchronization information.
@@ -186,10 +188,13 @@ Completed in this pass:
 - Anonymous class body handling for `ClassStartsWithBlankLine` and
   `ClassEndsWithBlankLine`.
 
+Resolved by P1:
+
+- `ImplementationAsType` consumes declaration-type facts; the harvester repair
+  turns `$badType` into `ArrayList`, matching CodeNarc's real test data.
+
 Still failed or reverted:
 
-- `ImplementationAsType` cannot match the six `$badType` placeholder fixtures
-  without treating a test placeholder as a real implementation type.
 - `TrailingComma/009` and `/019` still need annotation/named-argument AST.
 - `UnnecessaryNullCheck` argument-reuse suppression was reverted.
 - `UnnecessaryFinalOnPrivateMethod` line-prefix recovery was reverted: the
@@ -198,13 +203,13 @@ Still failed or reverted:
 
 ## Recommended next work
 
-1. Finish the last 12 parser cases where the fixture is valid Groovy; leave the
+1. Finish the last 11 parser cases where the fixture is valid Groovy; leave the
    malformed fixtures documented rather than special-casing them.
 2. Extend `ContainerIndex`/add an ancestor index for switch-case and
    collection-parent rules; finish `Indentation` and the two block blank-line
    cases.
-3. Extend `TypeIndex` to imports and JDBC/logger/date resolution, and only then
-   revisit `ImplementationAsType` with real fixtures.
+3. Extend semantic resolution to any remaining rule-specific import/type
+   queries; P1's planned consumers are migrated.
 4. Finish metrics (`CrapMetric`, class/method size) as a separate engine.
 5. Treat the 143 out-of-scope rules separately; do not weaken rule behavior just
    to match a fixture.

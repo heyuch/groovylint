@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cast, ternary and unused-variable cases, plus the second pass over package
   formatting, JUnit setup/teardown, last-element access, reentrant locks,
   implicit Boolean returns, duplicate strings and deprecated Immutable. Fixture
-  ledger is now 2665 matching / 151 known differences.
+  ledger is now 2672 matching / 144 known differences.
 - Analyzer refactor: per-file facts/CFG moved to `groovylint-semantics`, and
   symbol/reference/cache identity work moved into `groovylint-arch`. Added
   opt-in rule fact planning (`Rule::facts`, `FileContext::facts`);
@@ -32,9 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cover class literals, `instanceof`, qualified names, catch/closure types and
   script-level declarations; imports carry suppression metadata;
   `FileFacts.collections` feeds `ContainerIndex`; and local/field initializer
-  facts feed the logger and date rules. The fact cache moved to v7. CodeNarc
-  parity is now 2665 matching / 151 known differences; full workspace tests and
-  clippy pass.
+  facts feed the logger and date rules; declaration-type references drive
+  `ImplementationAsType`, and the harvester repairs the unexpanded `$badType`
+  loop placeholder. The fact cache moved to v7. CodeNarc parity is now
+  2672 matching / 144 known differences; full workspace tests and clippy pass.
 - Architecture rules: a typed TOML target/rule model, FileFacts extraction,
   project index, dependency graph, target matchers, most shape/dependency/
   composition constraints, a `FactPlan`, fused FileFacts collection in the

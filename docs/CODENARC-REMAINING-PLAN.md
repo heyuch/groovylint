@@ -11,9 +11,9 @@ Final review and prioritized next steps:
 
 ```text
 2959 corpus cases
-2665 matching CodeNarc
- 151 known differences
-  12 blocked by our parser
+2672 matching CodeNarc
+ 144 known differences
+  11 blocked by our parser
  143 cases for rules we do not implement
 ```
 
@@ -53,10 +53,11 @@ names, catch/closure types and script-level references, and imports carry
 suppression metadata. `FactPlan::CONTAINERS`/`FileFacts.collections` now feeds
 the shared `ContainerIndex`, which `Indentation` consumes. Logger rules now
 consume `FieldFact.initializer` instead of walking field initializer ASTs.
-`LocalFact` / initializer-type facts now drive `NoJavaUtilDate`, and the logger
-rules consume `FieldFact.initializer`. `CACHE_VERSION` moved to 7 for the
-changed fact format. Next migration: a project-level `ImplementationAsType`
-index.
+`LocalFact` / initializer-type facts drive `NoJavaUtilDate`, logger rules
+consume `FieldFact.initializer`, and `ImplementationAsType` consumes
+declaration-type references from `FileFacts`. `CACHE_VERSION` is 7. The
+harvester now repairs the unexpanded `$badType` loop placeholder with
+`ArrayList`, matching CodeNarc's real test data. P1 is complete.
 
 ## Phase 1: trivia / token stream
 
@@ -161,7 +162,7 @@ expression is constant, or whether a value can be null.
 - one typed destructuring case;
 - malformed fixtures with unterminated strings or truncated files.
 
-The parser budget is pinned at 12. Parser work must be its own commit and must
+The parser budget is pinned at 11. Parser work must be its own commit and must
 not increase the budget.
 
 ## Phase 6: rule configuration model
@@ -385,13 +386,14 @@ Phase 2, semantic/type:
   interfaces, nested classes and anonymous classes. All six override cases pass.
 - Anonymous class bodies are now handled by `ClassStartsWithBlankLine` and
   `ClassEndsWithBlankLine`; all four anonymous-class blank-line cases pass.
-- `ImplementationAsType` remains blocked by the harvested `$badType`
-  placeholders; the remaining six fixtures contain no real type name.
+- `ImplementationAsType` now consumes declaration type references from
+  `FileFacts`; the harvester repairs `$badType` to `ArrayList`, matching the
+  CodeNarc test source. All 7 cases pass, including closure/destructuring.
 
 Result after this attempt:
 
 ```text
-2665 matching
- 151 known differences
-  12 parser-blocked
+2672 matching
+ 144 known differences
+  11 parser-blocked
 ```
