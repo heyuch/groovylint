@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use groovylint_core::Severity;
+use groovylint_semantics::{FactPlan, FileFacts};
 use groovylint_syntax::ast::{ClassDecl, ExprKind, Item, MethodDecl};
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
@@ -17,7 +18,11 @@ fn has_annotation(annotations: &[String], name: &str) -> bool {
 /// Flags `Object` method overrides that lack `@Override`.
 pub struct MissingOverrideAnnotationRule;
 
-impl Rule for MissingOverrideAnnotationRule {}
+impl Rule for MissingOverrideAnnotationRule {
+    fn facts(&self) -> Option<FactPlan> {
+        Some(FactPlan::CLASSES.union(FactPlan::METHODS))
+    }
+}
 
 struct OverrideVisitor<'a, 'b> {
     index: &'a TypeIndex,
@@ -87,7 +92,9 @@ impl crate::traverse::AstVisitor for IndexBuilder<'_> {
 
 impl FileRule for MissingOverrideAnnotationRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
-        let index = TypeIndex::build(context.script);
+        let index = context
+            .facts
+            .map_or_else(|| TypeIndex::build(context.script), TypeIndex::from_facts);
         crate::traverse::walk_script(
             context.script,
             &mut OverrideVisitor {
@@ -145,6 +152,33 @@ impl TypeIndex {
         };
         crate::traverse::walk_script(script, &mut IndexBuilder { index: &mut index });
         index
+    }
+
+    fn from_facts(facts: &FileFacts) -> Self {
+        let mut types = BTreeMap::new();
+        for class in &facts.classes {
+            let mut info = TypeInfo::default();
+            info.supertypes.extend(class.extends.iter().cloned());
+            info.supertypes.extend(class.implements.iter().cloned());
+            info.methods.extend(
+                class
+                    .methods
+                    .iter()
+                    .filter(|method| {
+                        !method
+                            .modifiers
+                            .iter()
+                            .any(|modifier| modifier == "private")
+                    })
+                    .map(|method| Signature {
+                        name: method.name.clone(),
+                        arity: method.parameter_types.len(),
+                        return_type: method.return_type.clone(),
+                    }),
+            );
+            types.insert(class.name.clone(), info);
+        }
+        Self { types }
     }
 
     fn defines(&self, name: &str, signature: &Signature, visited: &mut BTreeSet<String>) -> bool {

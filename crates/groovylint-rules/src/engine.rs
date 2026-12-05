@@ -140,6 +140,7 @@ impl Engine {
         facts_plan: Option<FactPlan>,
     ) -> FileAnalysis {
         let mut diagnostics = Vec::new();
+        let mut required_plan = facts_plan.unwrap_or_default();
         let mut ast_rules = Vec::new();
         let mut token_rules = Vec::new();
         let mut file_rules = Vec::new();
@@ -150,6 +151,9 @@ impl Engine {
             }
 
             let meta = configured.descriptor.meta;
+            if let Some(plan) = instance.facts() {
+                required_plan = required_plan.union(plan);
+            }
             match instance {
                 RuleInstanceImpl::Ast(rule) => {
                     let mask = rule.interests();
@@ -173,11 +177,13 @@ impl Engine {
             }
         }
 
-        let mut facts = facts_plan.map(|plan| FactCollector::new(source.path(), module, plan));
+        let mut facts = (!required_plan.is_empty() || facts_plan.is_some())
+            .then(|| FactCollector::new(source.path(), module, required_plan));
         let context = FileContext {
             source,
             script: &parsed.script,
             tokens: &parsed.tokens,
+            facts: None,
         };
 
         for active in &mut token_rules {
@@ -195,9 +201,16 @@ impl Engine {
             traverse::walk_script(&parsed.script, &mut dispatcher);
         }
 
+        let collected_facts = facts.map(FactCollector::finish);
+        let file_context = FileContext {
+            source,
+            script: &parsed.script,
+            tokens: &parsed.tokens,
+            facts: collected_facts.as_ref(),
+        };
         for active in &mut file_rules {
             let mut sink = DiagnosticSink::new(active.name, active.severity, &mut diagnostics);
-            active.rule.check(&context, &mut sink);
+            active.rule.check(&file_context, &mut sink);
         }
 
         apply_suppressions(&parsed.script, &mut diagnostics);
@@ -212,7 +225,7 @@ impl Engine {
         });
         FileAnalysis {
             diagnostics,
-            facts: facts.map(FactCollector::finish),
+            facts: collected_facts,
         }
     }
 }

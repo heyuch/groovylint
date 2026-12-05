@@ -64,6 +64,23 @@ paths / changed files
 select one analyzer. The unified command runs all selected analyzers over the
 same parse.
 
+## 2.1 Rule-requested facts
+
+Rules can opt into semantic facts without forcing every lint run to pay for
+them. `Rule::facts()` returns an optional `FactPlan`; the engine unions the
+plans of all configured rules with any plan requested by the caller, then runs
+one `FactCollector` inside the shared AST traversal.
+
+File rules receive the finished `FileFacts` through `FileContext::facts`.
+AST and token rules do not receive facts, because the collector is finalized
+after the traversal; they should stay on the AST/token APIs.
+
+The first consumer is `MissingOverrideAnnotation`, which requests
+`FactPlan::CLASSES | FactPlan::METHODS` and builds its inheritance index from
+`ClassFact`/`MethodFact`. If no facts are supplied (for example in a direct rule
+test), the rule keeps an AST fallback. Other rules can migrate incrementally;
+plain lint runs without fact-requesting rules do not start the collector.
+
 ## 3. CLI shape
 
 Proposed primary command:

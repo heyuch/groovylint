@@ -52,3 +52,25 @@ fn symbol_plan_collects_declarations_without_references() {
     assert_eq!(facts.imports.len(), 1);
     assert_eq!(facts.references.len(), 0);
 }
+
+#[test]
+fn rule_requested_facts_are_collected_without_an_external_plan() {
+    let text =
+        "class Base { String run() { '' } }\nclass Child extends Base { String run() { '' } }\n";
+    let source = SourceFile::new("Child.groovy", text);
+    let parsed = parse(text).expect("source parses");
+    let registry = groovylint_rules::RuleRegistry::builtin();
+    let engine = Engine::from_codenarc_classes(
+        &registry,
+        &["org.codenarc.rule.enhanced.MissingOverrideAnnotationRule".to_string()],
+    );
+    let analysis = engine.lint_with_facts(&source, &parsed, "demo-module", FactPlan::default());
+    let facts = analysis.facts.expect("rule-requested facts");
+    let child = facts
+        .classes
+        .iter()
+        .find(|class| class.name == "Child")
+        .expect("Child fact");
+    assert!(child.methods.iter().any(|method| method.name == "run"));
+    assert_ne!(analysis.diagnostics.len(), 0);
+}

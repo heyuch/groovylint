@@ -1,5 +1,7 @@
 //! Built-in rule registry.
 
+use groovylint_semantics::FactPlan;
+
 use crate::rule::{AstRule, FileRule, RuleMeta, RuleProperties, TokenRule};
 use crate::rules::unnecessary_semicolon::{
     META as UNNECESSARY_SEMICOLON_META, UnnecessarySemicolonRule,
@@ -22,6 +24,16 @@ impl RuleInstanceImpl {
             Self::Ast(rule) => rule.configure(properties),
             Self::Token(rule) => rule.configure(properties),
             Self::File(rule) => rule.configure(properties),
+        }
+    }
+
+    /// Returns the facts requested by the underlying rule.
+    #[must_use]
+    pub fn facts(&self) -> Option<FactPlan> {
+        match self {
+            Self::Ast(rule) => rule.facts(),
+            Self::Token(rule) => rule.facts(),
+            Self::File(rule) => rule.facts(),
         }
     }
 }

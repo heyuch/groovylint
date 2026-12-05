@@ -26,16 +26,21 @@ Effect on CodeNarc rules:
   parser-blocked**.
 - `cargo test --workspace --all-features` passes.
 - `cargo clippy --workspace --all-targets --all-features -- -D warnings` passes.
-- `FileContext` and the AST/rule interfaces are unchanged.
-- The rule engine's optional `FileFacts` collector now comes from the semantics
-  crate, but normal `lint` runs do not request facts and CodeNarc rules still
-  re-walk the AST where they need semantic information.
+- `Rule::facts()` now lets a rule request an opt-in `FactPlan`; the engine
+  unions plans, collects `FileFacts` in the shared traversal, and exposes them
+  to file rules through `FileContext.facts`.
+- `MissingOverrideAnnotation` is the first consumer. It requests
+  `CLASSES | METHODS` and builds its type/inheritance index from `FileFacts`,
+  with an AST fallback only when no facts are present.
+- The first consumer is covered by an engine-level test proving that facts are
+  collected without an external facts plan.
+- Other CodeNarc rules still use their local walkers; AST and token rules do not
+  receive facts because the collector finishes after the shared AST traversal.
 
-The refactor is therefore safe for parity, but the new shared semantic layer is
-not yet exploited by rules. The main architectural opportunity is to expose an
-optional `FileFacts`/symbol view to fact-driven rules and replace local
-`TypeIndex`, `ContainerIndex` and ad-hoc declaration walks with it. This should
-be opt-in per rule so ordinary lint runs keep the current cost profile.
+This is safe for parity and gives the semantics layer an opt-in path without
+making fact collection mandatory. The remaining opportunity is to migrate
+JDBC/logger/date resolution, `ContainerIndex` and other local type walks to the
+same view.
 
 ## Remaining differences by kind
 

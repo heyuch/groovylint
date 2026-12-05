@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use groovylint_core::{Diagnostic, Severity, SourceFile, Span};
+use groovylint_semantics::{FactPlan, FileFacts};
 use groovylint_syntax::ast::{
     ClassDecl, Expr, FieldDecl, InitializerDecl, MethodDecl, Script, Stmt,
 };
@@ -136,6 +137,14 @@ pub trait Rule: Send {
     fn configure(&mut self, _properties: &RuleProperties) -> Result<(), String> {
         Ok(())
     }
+
+    /// Declares the semantic facts this rule needs.
+    ///
+    /// Facts are currently made available to [`FileRule`]s after the shared
+    /// AST traversal. AST and token rules should leave this as `None`.
+    fn facts(&self) -> Option<FactPlan> {
+        None
+    }
 }
 
 /// A rule that consumes the token stream.
@@ -183,6 +192,8 @@ pub struct FileContext<'a> {
     pub script: &'a Script,
     /// Token stream.
     pub tokens: &'a [Token],
+    /// Optional semantic facts requested by the active rules.
+    pub facts: Option<&'a FileFacts>,
 }
 
 /// A diagnostic emitter bound to one rule and severity.

@@ -41,10 +41,15 @@ The counts overlap: a rule can need both parser and semantic information.
 
 Per-file facts and CFG now live in `groovylint-semantics`; `groovylint-rules`
 depends on that crate instead of `groovylint-arch`. This did not change CodeNarc
-fixture results, and full workspace tests/clippy pass. `FileContext` is unchanged,
-so CodeNarc rules still use their local walkers; the next architectural step is
-to expose an optional `FileFacts` view to rules that need symbols, type
-hierarchy, parent/container or CFG data.
+fixture results, and full workspace tests/clippy pass.
+
+P1 rule integration is now in place: `Rule::facts()` declares an opt-in
+`FactPlan`, the engine unions active rule plans with any external plan, collects
+`FileFacts` during the shared traversal, and exposes them as
+`FileContext.facts` to file rules. `MissingOverrideAnnotation` is the first
+consumer, using `CLASSES | METHODS` and its `TypeIndex::from_facts` path. Other
+rules still use local walkers; the next migration targets JDBC/logger/date
+resolution and the local `ContainerIndex`.
 
 ## Phase 1: trivia / token stream
 
