@@ -65,6 +65,11 @@ Of the 382 rules this project registers, 378 have fixtures. The 20 corpus rules 
 a match here are the Grails/Jenkins/CPS rules that `docs/COVERAGE.md` already declares
 out of scope.
 
+Architecture note: the analyzer now shares per-file facts/CFG through
+`groovylint-semantics`. CodeNarc parity did not change; the rule engine's
+optional fact collector was migrated with no rule-visible API change. See
+[CODENARC-FINAL-REVIEW.md](CODENARC-FINAL-REVIEW.md#architecture-impact-2026-12-05).
+
 Known differences, by cause:
 
 | Cause | Cases | What it means |
@@ -166,12 +171,18 @@ The rules with the most failing cases, and why they are worth starting with:
 
 | Rule | Failing | Cause |
 |---|---|---|
-| `Indentation` | 8 | CodeNarc's indentation state machine differs on nested blocks (deferred by decision) |
-| `CrapMetric` | 3 | needs cyclomatic complexity plus test coverage per method |
-| `IllegalClassMember`, `ImplementationAsType`, `MissingOverrideAnnotation` | 5 each | need type resolution; see `ROADMAP.md` §7.5 |
-| `NestedBlockDepth` | 5 | which statements count as a block |
-| `Space*Brace` | 4 each | the character-level skipping rules |
-| `IllegalPackageReference` | 4 | line attribution inside multi-line declarations |
+| `Indentation` | 8 | remaining state-machine/suppression edge cases |
+| `ImplementationAsType` | 7 | six fixtures only contain the `$badType` placeholder; one parser case |
+| `ClosureAsLastMethodParameter` | 4 | closure/call-shape analysis |
+| `IfStatementCouldBeTernary` | 4 | block/line attribution and safe-rewrite checks |
+| `InconsistentPropertySynchronization` | 4 | field/accessor synchronization analysis |
+| `SpaceAroundOperator` | 4 | two internally inconsistent fixtures plus parser cases |
+| `CrapMetric` | 3 | metrics engine plus test-coverage data |
+| `ExplicitCallToPutAtMethod` | 3 | call shape and line attribution |
+| `UnnecessaryNullCheck` | 3 | one dataflow false positive and two comment-only fixtures |
+| `ClassSize` / `MethodSize` | 4 | malformed unterminated-string fixtures |
+| `NoScriptBindings` | 2 | binding/scope model |
+| `JdbcConnectionReference` / `JdbcResultSetReference` | 4 | remaining import/parser fixtures |
 
 Metric rules (`AbcMetric`, `CyclomaticComplexity`, `CrapMetric`) differ in how they
 count, which is a different discussion from correctness.

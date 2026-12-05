@@ -171,7 +171,7 @@ fn implemented(registry: &RuleRegistry) -> BTreeMap<&'static str, &'static str> 
 
 /// Upper bound on cases our parser cannot read yet, so parser regressions show up
 /// here instead of quietly joining the known-differences list.
-const PARSER_BUDGET: usize = 124;
+const PARSER_BUDGET: usize = 12;
 
 #[test]
 fn rules_match_codenarc_fixtures() {

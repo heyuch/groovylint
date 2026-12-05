@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   formatting, JUnit setup/teardown, last-element access, reentrant locks,
   implicit Boolean returns, duplicate strings and deprecated Immutable. Fixture
   ledger is now 2661 matching / 155 known differences.
+- Analyzer refactor: per-file facts/CFG moved to `groovylint-semantics`, and
+  symbol/reference/cache identity work moved into `groovylint-arch`. CodeNarc
+  fixture parity is unchanged at 2661 matching / 155 known differences; full
+  workspace tests and clippy pass.
 - Architecture rules: a typed TOML target/rule model, FileFacts extraction,
   project index, dependency graph, target matchers, most shape/dependency/
   composition constraints, a `FactPlan`, fused FileFacts collection in the

@@ -14,6 +14,29 @@ The goal and the follow-up parser/semantic pass reduced the tracked differences 
 are recorded in `fixtures/codenarc/known-differences.tsv`; the ledger is
 refreshed after every accepted batch.
 
+## Architecture impact (2026-12-05)
+
+The analyzer refactor moved per-file facts and CFG into `groovylint-semantics`,
+split symbol/reference and cache identity work into `groovylint-arch`, and made
+`groovylint-rules` depend on `groovylint-semantics` instead of `groovylint-arch`.
+
+Effect on CodeNarc rules:
+
+- No behavior change: fixture result is still **2661 match / 155 known / 12
+  parser-blocked**.
+- `cargo test --workspace --all-features` passes.
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings` passes.
+- `FileContext` and the AST/rule interfaces are unchanged.
+- The rule engine's optional `FileFacts` collector now comes from the semantics
+  crate, but normal `lint` runs do not request facts and CodeNarc rules still
+  re-walk the AST where they need semantic information.
+
+The refactor is therefore safe for parity, but the new shared semantic layer is
+not yet exploited by rules. The main architectural opportunity is to expose an
+optional `FileFacts`/symbol view to fact-driven rules and replace local
+`TypeIndex`, `ContainerIndex` and ad-hoc declaration walks with it. This should
+be opt-in per rule so ordinary lint runs keep the current cost profile.
+
 ## Remaining differences by kind
 
 | Kind | Count | Meaning |
@@ -165,5 +188,9 @@ cargo clippy -p groovylint-syntax -p groovylint-rules --all-targets --all-featur
 python3 benchmarks/refresh_known_differences.py
 ```
 
-Full-workspace verification remains separate because unrelated architecture
-fixture work can fail independently of these rule changes.
+Full workspace verification now passes:
+
+```bash
+cargo test --workspace --all-features
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+```

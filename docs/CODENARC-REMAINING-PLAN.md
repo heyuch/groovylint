@@ -37,6 +37,15 @@ attempt is reverted and recorded below instead of being hidden in the ledger.
 
 The counts overlap: a rule can need both parser and semantic information.
 
+## Analyzer refactor note (2026-12-05)
+
+Per-file facts and CFG now live in `groovylint-semantics`; `groovylint-rules`
+depends on that crate instead of `groovylint-arch`. This did not change CodeNarc
+fixture results, and full workspace tests/clippy pass. `FileContext` is unchanged,
+so CodeNarc rules still use their local walkers; the next architectural step is
+to expose an optional `FileFacts` view to rules that need symbols, type
+hierarchy, parent/container or CFG data.
+
 ## Phase 1: trivia / token stream
 
 ### Gap
