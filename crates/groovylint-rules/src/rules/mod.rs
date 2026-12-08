@@ -8,6 +8,7 @@ pub mod comments;
 pub mod conditionals;
 pub mod convention;
 pub mod convention_extra;
+pub mod delegation;
 pub mod design;
 pub mod dry;
 pub mod empty_blocks;
