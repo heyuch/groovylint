@@ -349,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "groovylint"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -371,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "groovylint-analysis"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "groovylint-core",
  "groovylint-semantics",
@@ -383,7 +383,7 @@ dependencies = [
 
 [[package]]
 name = "groovylint-arch"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "groovylint-core",
  "groovylint-semantics",
@@ -395,7 +395,7 @@ dependencies = [
 
 [[package]]
 name = "groovylint-config"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "groovylint-arch",
  "groovylint-core",
@@ -409,14 +409,14 @@ dependencies = [
 
 [[package]]
 name = "groovylint-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "groovylint-resources"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "groovylint-core",
  "groovylint-syntax",
@@ -424,7 +424,7 @@ dependencies = [
 
 [[package]]
 name = "groovylint-rules"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "fancy-regex",
  "groovylint-core",
@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "groovylint-semantics"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "groovylint-core",
  "groovylint-syntax",
@@ -444,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "groovylint-syntax"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "groovylint-core",
  "roxmltree",

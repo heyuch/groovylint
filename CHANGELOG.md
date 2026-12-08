@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-08
+
+### Added
+
+- `RepositoryDelegation`: reports a service method whose body is only parameter
+  assertions followed by one `return <repository>.<query>(...)`. Such a wrapper
+  adds no behaviour and callers can use the repository directly. Class suffixes,
+  repository suffixes, assertion classes and query prefixes are configurable.
+
 ## [0.2.1] - 2026-12-08
 
 ### Fixed
