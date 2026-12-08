@@ -830,9 +830,10 @@ refactored before another project depends on it:
 4. **Keep it a hint.** The wrapper can be intentional (transaction boundary,
    permission check, interface contract); the finding stays advisory.
 
-Status: kept as-is in 0.2.2 and enabled as `warning` in the reference project;
-revisit before 1.0 or when a second project starts using it. This is a
-compatibility note, not a promise to preserve the rule's name or defaults.
+Status: implemented in 0.3.0 as the architecture `notDelegatesTo` constraint
+(target language for the class/method selection, delegate matched by its resolved
+type, four body shapes including assign-then-return). The old `RepositoryDelegation`
+rule is deprecated and may be removed in 0.4.
 
 ## 8. Non-goals and anti-goals
 

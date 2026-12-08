@@ -9,10 +9,10 @@ use regex::Regex;
 
 use crate::facts::{AnnotationFact, ClassFact, FieldFact, MethodFact, ParameterFact, ReturnKind};
 use crate::model::{
-    ArchConfig, ClassKind, ClassPredicate, ConstantSpec, Constraint, Count, FieldPredicate,
-    FieldTypeSpec, MemberKind, MemberPredicate, MethodPredicate, ModulePredicate, PackagePredicate,
-    PatternList, Rule, Severity as ArchSeverity, Target, TargetRef, TargetType, TypeValue,
-    Visibility,
+    ArchConfig, ClassKind, ClassPredicate, ConstantSpec, Constraint, Count, DelegationSpec,
+    FieldPredicate, FieldTypeSpec, MemberKind, MemberPredicate, MethodPredicate, ModulePredicate,
+    PackagePredicate, PatternList, Rule, Severity as ArchSeverity, Target, TargetRef, TargetType,
+    TypeValue, Visibility,
 };
 use crate::project::{Edge, Project};
 
@@ -263,6 +263,9 @@ impl Evaluator<'_> {
                 }
                 Constraint::FieldType(specs) => {
                     self.evaluate_field_types(rule, target_type, nodes, specs);
+                }
+                Constraint::NotDelegatesTo(spec) => {
+                    self.evaluate_not_delegates_to(rule, target_type, nodes, spec);
                 }
             }
         }
@@ -896,6 +899,87 @@ impl Evaluator<'_> {
                 self.evaluate_constraints(rule, TargetType::Method, &single, must);
             }
         }
+    }
+
+    fn evaluate_not_delegates_to(
+        &mut self,
+        rule: &Rule,
+        target_type: TargetType,
+        nodes: &BTreeSet<String>,
+        spec: &DelegationSpec,
+    ) {
+        if target_type != TargetType::Method {
+            return;
+        }
+        let resolved = self.resolve_dependencies(&spec.targets);
+        for node in nodes {
+            let Some(method) = self.method(node).cloned() else {
+                continue;
+            };
+            let Some(delegation) = method.delegation.as_ref() else {
+                continue;
+            };
+            if delegation.is_void && !spec.allow_void {
+                continue;
+            }
+            if !spec.prefixes.is_empty()
+                && !spec
+                    .prefixes
+                    .iter()
+                    .any(|prefix| delegation.callee.starts_with(prefix))
+            {
+                continue;
+            }
+            if !delegation.leading_calls.iter().all(|receiver| {
+                spec.guards
+                    .iter()
+                    .any(|guard| guard_matches(guard, receiver))
+            }) {
+                continue;
+            }
+            let Some(class) = self.project.class(&method.owner).cloned() else {
+                continue;
+            };
+            let Some(written) = receiver_type(&class, &method, &delegation.receiver) else {
+                continue;
+            };
+            let Some(fqn) = self.project.resolve_class(&written, &class.fqn) else {
+                continue;
+            };
+            if !resolved
+                .iter()
+                .any(|entry| self.class_in_target(&fqn, entry))
+            {
+                continue;
+            }
+            self.push_method(
+                rule,
+                &class,
+                &method,
+                format!(
+                    "Method '{}' only delegates to {}.{}(); callers can call the target directly and this wrapper can be removed.",
+                    method.name, delegation.receiver, delegation.callee
+                ),
+            );
+        }
+    }
+
+    fn class_in_target(&self, fqn: &str, resolved: &Resolved) -> bool {
+        let node = match resolved.target_type {
+            TargetType::Class => fqn,
+            TargetType::Package => {
+                let package = self.project.package_of_type(fqn);
+                return !package.is_empty() && resolved.nodes.contains(&package);
+            }
+            TargetType::Module => {
+                return self
+                    .project
+                    .class(fqn)
+                    .is_some_and(|class| resolved.nodes.contains(&class.module));
+            }
+            TargetType::Method => return false,
+        };
+        resolved.nodes.contains(node)
     }
 
     fn evaluate_field_types(
@@ -1572,6 +1656,22 @@ fn source_node_of(project: &Project, target_type: TargetType, edge: &Edge) -> Op
         TargetType::Module => Some(class.module.clone()),
         TargetType::Method => None,
     }
+}
+
+/// The receiver's declared type: a class field first, then a method parameter.
+fn receiver_type(class: &ClassFact, method: &MethodFact, receiver: &str) -> Option<String> {
+    if let Some(field) = class.fields.iter().find(|field| field.name == receiver) {
+        return field.type_name.clone();
+    }
+    method
+        .parameters
+        .iter()
+        .find(|parameter| parameter.name == receiver)
+        .and_then(|parameter| parameter.type_name.clone())
+}
+
+fn guard_matches(guard: &str, receiver: &str) -> bool {
+    receiver == guard || receiver.ends_with(&format!(".{guard}"))
 }
 
 fn is_platform_dependency(name: &str) -> bool {

@@ -284,6 +284,19 @@ pub struct AnnotationArgument {
     pub value: String,
 }
 
+/// Parameters of a pure-delegation check.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DelegationSpec {
+    /// Targets the forwarded-to object must belong to (class, package or module).
+    pub targets: Vec<TargetRef>,
+    /// Calls allowed before the forwarding call; an empty list allows none.
+    pub guards: Vec<String>,
+    /// Callee name prefixes; an empty list accepts any method.
+    pub prefixes: Vec<String>,
+    /// Whether a `delegate.call(...)` statement (void method) qualifies.
+    pub allow_void: bool,
+}
+
 /// One "field named `name` must have one of `types`" contract.
 ///
 /// The field may be absent; the constraint only validates the type when the
@@ -358,6 +371,9 @@ pub enum Constraint {
     ReturnsConstantOf(ConstantSpec),
     /// Fields named in the spec must have one of the accepted types.
     FieldType(Vec<FieldTypeSpec>),
+    /// Methods selected by the target must not be a pure delegation to the
+    /// configured targets.
+    NotDelegatesTo(DelegationSpec),
     Children(Vec<String>),
     Counts(BTreeMap<String, Count>),
     Acyclic(bool),

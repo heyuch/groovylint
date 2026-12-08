@@ -12,10 +12,10 @@ use toml::map::Map;
 use crate::error::{ParseError, Result};
 use crate::model::{
     AnnotationArgument, ArchConfig, ClassKind, ClassPredicate, ClassTarget, ConstantSpec,
-    Constraint, Count, FieldPredicate, FieldTypeSpec, MemberKind, MemberPredicate, MethodPredicate,
-    MethodTarget, Modifier, ModulePredicate, ModuleTarget, Must, PackagePredicate, PackageTarget,
-    ParamPredicate, PatternList, ProjectConfig, RoleRef, Rule, RuleScope, Severity, SourceSet,
-    StructureGroup, StructureRole, Target, TargetRef, TargetType, TypeValue, Visibility,
+    Constraint, Count, DelegationSpec, FieldPredicate, FieldTypeSpec, MemberKind, MemberPredicate,
+    MethodPredicate, MethodTarget, Modifier, ModulePredicate, ModuleTarget, Must, PackagePredicate,
+    PackageTarget, ParamPredicate, PatternList, ProjectConfig, RoleRef, Rule, RuleScope, Severity,
+    SourceSet, StructureGroup, StructureRole, Target, TargetRef, TargetType, TypeValue, Visibility,
 };
 
 /// Parse an architecture configuration from TOML.
@@ -526,6 +526,9 @@ fn parse_constraint(key: &str, value: Value, path: &str) -> Result<Constraint> {
             value, path,
         )?)),
         "fieldType" => Ok(Constraint::FieldType(parse_field_types(value, path)?)),
+        "notDelegatesTo" => Ok(Constraint::NotDelegatesTo(parse_delegation_spec(
+            value, path,
+        )?)),
         "children" => Ok(Constraint::Children(parse_strings(value, path)?)),
         "counts" => Ok(Constraint::Counts(parse_counts(value, path)?)),
         "acyclic" => Ok(Constraint::Acyclic(as_bool(value, path)?)),
@@ -652,6 +655,48 @@ fn parse_constant_spec(value: Value, path: &str) -> Result<ConstantSpec> {
         return Err(ParseError::new(path, "`from` must not be empty"));
     }
     Ok(ConstantSpec { from, or_null })
+}
+
+fn parse_delegation_spec(value: Value, path: &str) -> Result<DelegationSpec> {
+    // Shorthand: a string or an array names the target list only.
+    if !matches!(value, Value::Table(_)) {
+        return Ok(DelegationSpec {
+            targets: parse_dependencies(value, path)?,
+            guards: Vec::new(),
+            prefixes: Vec::new(),
+            allow_void: false,
+        });
+    }
+    let table = as_table(value, path)?;
+    let mut targets = None;
+    let mut guards = Vec::new();
+    let mut prefixes = Vec::new();
+    let mut allow_void = false;
+    for (key, value) in table {
+        let field = format!("{path}.{key}");
+        match key.as_str() {
+            "targets" => targets = Some(parse_dependencies(value, &field)?),
+            "guards" => guards = parse_strings(value, &field)?,
+            "prefixes" => prefixes = parse_strings(value, &field)?,
+            "allowVoid" => allow_void = as_bool(value, &field)?,
+            other => {
+                return Err(ParseError::new(
+                    format!("{path}.{other}"),
+                    "expected `targets`, `guards`, `prefixes` or `allowVoid`",
+                ));
+            }
+        }
+    }
+    let targets = targets.ok_or_else(|| ParseError::new(path, "`targets` is required"))?;
+    if targets.is_empty() {
+        return Err(ParseError::new(path, "`targets` must not be empty"));
+    }
+    Ok(DelegationSpec {
+        targets,
+        guards,
+        prefixes,
+        allow_void,
+    })
 }
 
 fn parse_field_types(value: Value, path: &str) -> Result<Vec<FieldTypeSpec>> {
@@ -1433,6 +1478,7 @@ fn constraint_allowed(constraint: &Constraint, target_type: TargetType) -> bool 
         | Constraint::NotRawReturnType(_)
         | Constraint::AllParams(_)
         | Constraint::ReturnsConstantOf(_)
+        | Constraint::NotDelegatesTo(_)
         | Constraint::Visibility(_) => target_type == TargetType::Method,
         Constraint::Children(_) | Constraint::Counts(_) | Constraint::Acyclic(_) => {
             target_type == TargetType::Module
@@ -1459,6 +1505,7 @@ fn constraint_name(constraint: &Constraint) -> &'static str {
         Constraint::Visibility(_) => "visibility",
         Constraint::ReturnsConstantOf(_) => "returnsConstantOf",
         Constraint::FieldType(_) => "fieldType",
+        Constraint::NotDelegatesTo(_) => "notDelegatesTo",
         Constraint::Children(_) => "children",
         Constraint::Counts(_) => "counts",
         Constraint::Acyclic(_) => "acyclic",

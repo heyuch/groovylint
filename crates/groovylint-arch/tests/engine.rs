@@ -467,3 +467,94 @@ exist = false
     assert_eq!(findings.len(), 1, "{findings:?}");
     assert_eq!(findings[0].rule, "no-foo");
 }
+
+#[test]
+fn not_delegates_to_detects_the_four_forwarding_shapes() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    let sources = [
+        ("mod/build.gradle", ""),
+        (
+            "mod/src/main/groovy/com/x/CustomerScheduleRepository.groovy",
+            "package com.x\ninterface CustomerScheduleRepository { String loadSchedule(String id) }\n",
+        ),
+        (
+            "mod/src/main/groovy/com/x/OtherClient.groovy",
+            "package com.x\ninterface OtherClient { String loadOther(String id) }\n",
+        ),
+        (
+            "mod/src/main/groovy/com/x/CustomerAssetConfigurationService.groovy",
+            "package com.x\n\
+             class CustomerAssetConfigurationService {\n\
+                 CustomerScheduleRepository repository\n\
+                 OtherClient otherClient\n\
+                 String loadConfiguration(String id) {\n\
+                     SysParamAssert.notEmpty(id, 'id')\n\
+                     return repository.loadSchedule(id)\n\
+                 }\n\
+                 String loadWithLocal(String id) {\n\
+                     String value = repository.loadSchedule(id)\n\
+                     return value\n\
+                 }\n\
+                 String loadWithAssign(String id) {\n\
+                     String value\n\
+                     value = repository.loadSchedule(id)\n\
+                     return value\n\
+                 }\n\
+                 void refresh(String id) {\n\
+                     repository.loadSchedule(id)\n\
+                 }\n\
+                 String withLogic(String id) {\n\
+                     String value = repository.loadSchedule(id)\n\
+                     return value.trim()\n\
+                 }\n\
+                 String fromOther(String id) {\n\
+                     return otherClient.loadOther(id)\n\
+                 }\n\
+             }\n",
+        ),
+    ];
+    let project = project(root, &sources);
+    let config = parse_config(
+        r#"
+version = 1
+
+[targets]
+service = { type = "class", name = "*Service" }
+service-method = { type = "method", in = "service" }
+repository = { type = "class", name = "*Repository" }
+
+[[rule]]
+id = "no-delegation"
+target = "service-method"
+because = "call the repository directly"
+
+[rule.must]
+notDelegatesTo = { targets = ["repository"], guards = ["SysParamAssert"], prefixes = ["load"], allowVoid = true }
+"#,
+    )
+    .expect("config");
+    let findings = check(&config, &project);
+    let mut messages: Vec<String> = findings
+        .into_iter()
+        .map(|finding| finding.message)
+        .collect();
+    messages.sort();
+    assert_eq!(messages.len(), 4, "{messages:?}");
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.contains("loadConfiguration"))
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.contains("loadWithLocal"))
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.contains("loadWithAssign"))
+    );
+    assert!(messages.iter().any(|message| message.contains("refresh")));
+}

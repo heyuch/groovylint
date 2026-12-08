@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
+### Added
+
+- Architecture `notDelegatesTo` constraint: selects methods with the regular
+  target language and reports those whose whole body forwards to a configured
+  delegate target (matched by the receiver's resolved type). Accepted shapes are
+  direct return, assign-then-return (declaration or plain assignment), and a void
+  call, with an allow-list of guard calls before the forwarding call.
+- Method facts now carry a normalized `delegation` shape (cache format 8).
+
+### Deprecated
+
+- `RepositoryDelegation` is superseded by the architecture `notDelegatesTo`
+  constraint and may be removed in 0.4.
+
 ## [0.2.2] - 2026-12-08
 
 ### Added

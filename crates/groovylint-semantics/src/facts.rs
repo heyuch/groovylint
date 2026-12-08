@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use groovylint_core::Span;
 use groovylint_syntax::ast::{
-    Annotation, BinaryOp, Block, ClassDecl, ClassKind as AstClassKind, Expr, ExprKind, Item,
-    Literal, MethodDecl, Script, Stmt,
+    Annotation, AssignOp, BinaryOp, Block, ClassDecl, ClassKind as AstClassKind, Expr, ExprKind,
+    Item, Literal, MethodDecl, Script, Stmt,
 };
 use serde::{Deserialize, Serialize};
 
@@ -257,6 +257,9 @@ pub struct MethodFact {
     pub return_type_arguments: Vec<String>,
     /// Every `return` in the method's own body, in source order.
     pub returns: Vec<ReturnKind>,
+    /// Normalized shape when the body only forwards to one collaborator.
+    #[serde(default)]
+    pub delegation: Option<DelegationFact>,
     pub annotations: Vec<AnnotationFact>,
     pub modifiers: Vec<String>,
     pub parameters: Vec<ParameterFact>,
@@ -298,6 +301,26 @@ impl MethodFact {
     pub fn id_for(&self, class_node: &str) -> String {
         format!("{class_node}#{}", self.signature())
     }
+}
+
+/// The shape of a method body that only forwards to one collaborator.
+///
+/// The fact is deliberately syntactic: `receiver` is the field (or parameter)
+/// whose method is called, `leading_calls` are the receivers of the statements
+/// before it (assertion helpers, normally), and `stored_in` is set when the
+/// result is assigned to a local and returned unchanged.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct DelegationFact {
+    /// Field or parameter that receives the call.
+    pub receiver: String,
+    /// Called method.
+    pub callee: String,
+    /// Local that holds the result before the `return`, when used.
+    pub stored_in: Option<String>,
+    /// Receivers of the calls before the forwarding call.
+    pub leading_calls: Vec<String>,
+    /// Whether the forwarding call is a statement (void) instead of a return.
+    pub is_void: bool,
 }
 
 /// One method parameter.
@@ -888,6 +911,7 @@ impl FactCollector {
                 Some(body) => return_kinds(body),
                 None => Vec::new(),
             },
+            delegation: method.body.as_ref().and_then(delegation_fact),
             annotations: if self.plan.contains(FactPlan::ANNOTATIONS) {
                 method
                     .annotation_details
@@ -1180,6 +1204,7 @@ fn method_fact(method: &MethodDecl, owner: &str, facts: &mut FileFacts) -> Metho
             Some(body) => return_kinds(body),
             None => Vec::new(),
         },
+        delegation: method.body.as_ref().and_then(delegation_fact),
         annotations: method
             .annotation_details
             .iter()
@@ -1199,6 +1224,123 @@ fn method_fact(method: &MethodDecl, owner: &str, facts: &mut FileFacts) -> Metho
         parameters,
         span: method.span,
     }
+}
+
+/// Extracts the "only forwards" shape from a method body.
+///
+/// Accepted forms, optionally preceded by assertion calls:
+/// `return target.call(...)`, `var x = target.call(...); return x`,
+/// `var x; x = target.call(...); return x`, and `target.call(...)`.
+fn delegation_fact(block: &Block) -> Option<DelegationFact> {
+    let statements = &block.statements;
+    let last = statements.last()?;
+    match last {
+        Stmt::Return(returned) => {
+            let value = returned.value.as_ref()?;
+            if let Some((receiver, callee)) = call_on_receiver(value) {
+                let leading_calls = leading_calls(&statements[..statements.len() - 1])?;
+                return Some(DelegationFact {
+                    receiver,
+                    callee,
+                    stored_in: None,
+                    leading_calls,
+                    is_void: false,
+                });
+            }
+            let ExprKind::Variable(local) = &value.kind else {
+                return None;
+            };
+            let n = statements.len();
+            let previous = statements.get(n.checked_sub(2)?)?;
+            let (receiver, callee, leading_end) = match previous {
+                Stmt::VarDecl(decl) if decl.name == *local => {
+                    let (receiver, callee) = call_on_receiver(decl.init.as_ref()?)?;
+                    (receiver, callee, n - 2)
+                }
+                Stmt::Expr(expr) => {
+                    let ExprKind::Assign {
+                        target,
+                        op: AssignOp::Assign,
+                        value,
+                    } = &expr.kind
+                    else {
+                        return None;
+                    };
+                    if !matches!(&target.kind, ExprKind::Variable(name) if name == local) {
+                        return None;
+                    }
+                    let (receiver, callee) = call_on_receiver(value)?;
+                    let leading_end = if n >= 3
+                        && matches!(
+                            &statements[n - 3],
+                            Stmt::VarDecl(decl) if decl.name == *local && decl.init.is_none()
+                        ) {
+                        n - 3
+                    } else {
+                        n - 2
+                    };
+                    (receiver, callee, leading_end)
+                }
+                _ => return None,
+            };
+            let leading_calls = leading_calls(&statements[..leading_end])?;
+            Some(DelegationFact {
+                receiver,
+                callee,
+                stored_in: Some(local.clone()),
+                leading_calls,
+                is_void: false,
+            })
+        }
+        Stmt::Expr(expr) => {
+            let (receiver, callee) = call_on_receiver(expr)?;
+            let leading_calls = leading_calls(&statements[..statements.len() - 1])?;
+            Some(DelegationFact {
+                receiver,
+                callee,
+                stored_in: None,
+                leading_calls,
+                is_void: true,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Every leading statement must be a call whose receiver is a simple name
+/// (an assertion helper); their receivers are returned for policy checks.
+fn leading_calls(statements: &[Stmt]) -> Option<Vec<String>> {
+    let mut receivers = Vec::new();
+    for statement in statements {
+        let Stmt::Expr(expr) = statement else {
+            return None;
+        };
+        let (receiver, _) = call_on_receiver(expr)?;
+        receivers.push(receiver);
+    }
+    Some(receivers)
+}
+
+/// `receiver.method(...)`, with `receiver` being `name` or `this.name`.
+fn call_on_receiver(expr: &Expr) -> Option<(String, String)> {
+    let ExprKind::Call {
+        receiver: Some(receiver),
+        name,
+        ..
+    } = &expr.kind
+    else {
+        return None;
+    };
+    let receiver = match &receiver.kind {
+        ExprKind::Variable(name) => name.clone(),
+        ExprKind::Property {
+            receiver: inner,
+            name,
+            ..
+        } if matches!(inner.kind, ExprKind::This) => name.clone(),
+        _ => return None,
+    };
+    Some((receiver, name.clone()))
 }
 
 /// Collects the method's own returns, descending only through statements.

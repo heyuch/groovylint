@@ -212,6 +212,35 @@ fieldType = [{ name = "status", kind = "enum" }]
 pins one. `returnsConstantOf = { from = ["any"] }` requires every `return` to be
 a `static final` field.
 
+`notDelegatesTo` reports methods whose whole body forwards to one collaborator.
+The method target selects the candidates, and the constraint names the delegate
+target(s); the delegate is matched by the receiver's declared type (resolved
+through the project index):
+
+```toml
+[architecture.targets.service-method]
+type = "method"
+in = "service-class"
+
+[architecture.targets.repository]
+type = "class"
+name = "*Repository"
+
+[[architecture.rule]]
+id = "no-thin-service-wrappers"
+target = "service-method"
+because = "call the repository directly"
+[architecture.rule.must]
+notDelegatesTo = { targets = ["repository"], guards = ["SysParamAssert", "ParamAssert"], prefixes = ["load", "get", "find"], allowVoid = true }
+```
+
+Accepted shapes, optionally preceded by the configured guard calls:
+`return delegate.call(...)`, `value = delegate.call(...); return value`,
+`value = delegate.call(...)` (the declaration and return in either order), and
+`delegate.call(...)` as a void statement. The method body must contain nothing
+else; `prefixes` restricts the callee name and `allowVoid` enables the statement
+form.
+
 Module rules ignore references inside the same module and references outside the
 project (libraries have no module to compare), so
 `dependOnlyOn = ["client-module"]` describes project module dependencies rather

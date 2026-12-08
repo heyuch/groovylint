@@ -17,10 +17,11 @@ use crate::rule::{
 /// check is deliberately conservative — one `return` of a query call on a field
 /// whose declared type ends with `Repository`, preceded only by assertion calls.
 ///
-/// **Coupling note.** The defaults (`*Service`, `*Repository`, `SysParamAssert`)
-/// are the reference project's conventions, not a general model. The rule may be
-/// generalized — or renamed — before other projects rely on it; see ROADMAP
-/// §7.7.
+/// **Deprecated.** The general form is the architecture `notDelegatesTo`
+/// constraint (0.3.0), which selects methods with the target language and matches
+/// the delegate by type. This rule is kept for compatibility and may be removed
+/// in 0.4; its defaults (`*Service`, `*Repository`, `SysParamAssert`) are the
+/// reference project's conventions, not a general model. See ROADMAP §7.7.
 pub struct RepositoryDelegationRule {
     class_suffixes: Vec<String>,
     repository_suffixes: Vec<String>,
@@ -233,7 +234,7 @@ pub fn descriptors() -> Vec<RuleDescriptor> {
             "groovylint.rule.RepositoryDelegationRule",
             Category::Design,
             Severity::Warning,
-            "Reports service methods that only validate and delegate to one repository query.",
+            "Deprecated: reports service methods that only validate and delegate to one repository query; use the architecture notDelegatesTo constraint.",
         ),
         || RuleInstanceImpl::File(Box::new(RepositoryDelegationRule::default())),
     )]
