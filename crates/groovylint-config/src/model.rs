@@ -178,6 +178,8 @@ pub struct ResolvedConfig {
     pub nullcheck: NullcheckSettings,
     /// Liquibase changelog policy, when configured.
     pub liquibase: Option<groovylint_resources::LiquibaseSettings>,
+    /// `MyBatis` mapper XML policy, when configured.
+    pub mybatis: Option<groovylint_resources::MybatisSettings>,
     /// Baseline file, when the configuration names one.
     pub baseline: Option<PathBuf>,
     /// Lowest severity that fails the run; `None` fails on any finding.
@@ -193,6 +195,7 @@ impl ResolvedConfig {
         !self.rules.rules.iter().all(|rule| !rule.enabled)
             || self.architecture.is_some()
             || self.liquibase.is_some()
+            || self.mybatis.is_some()
             || self.nullcheck.enabled
     }
 }

@@ -44,6 +44,7 @@ const KNOWN_SECTIONS: &[&str] = &[
     "architecture",
     "nullcheck",
     "liquibase",
+    "mybatis",
     "baseline",
     "analysis",
 ];
@@ -78,6 +79,10 @@ pub fn parse(text: &str, origin: &str) -> Result<ResolvedConfig, ConfigError> {
 
     if let Some(liquibase) = table.get("liquibase") {
         config.liquibase = Some(parse_liquibase(liquibase, origin, &mut config.warnings)?);
+    }
+
+    if let Some(mybatis) = table.get("mybatis") {
+        config.mybatis = Some(parse_mybatis(mybatis, origin, &mut config.warnings)?);
     }
 
     if let Some(baseline) = table.get("baseline") {
@@ -365,8 +370,111 @@ fn parse_liquibase(
                     settings.forbid.push(parse_forbid(entry, index)?);
                 }
             }
+            "require" => {
+                let entries = value.as_array().ok_or_else(|| {
+                    ConfigError::new("`liquibase.require` must be an array of tables")
+                })?;
+                for (index, entry) in entries.iter().enumerate() {
+                    settings.require.push(parse_require(entry, index)?);
+                }
+            }
             other => warnings.push(format!(
                 "{origin}: ignored unknown key `{other}` in `[liquibase]`"
+            )),
+        }
+    }
+    Ok(settings)
+}
+
+fn parse_require(
+    value: &Value,
+    index: usize,
+) -> Result<groovylint_resources::RequirePattern, ConfigError> {
+    use groovylint_resources::RequirePattern;
+
+    let path = format!("liquibase.require[{index}]");
+    let table = as_table(value, &path)?;
+    let mut rule = RequirePattern {
+        element: String::new(),
+        attribute: None,
+        value: None,
+        under: None,
+        required_attribute: String::new(),
+        required_value: String::new(),
+        case_insensitive: false,
+    };
+    for (key, value) in table {
+        let field = format!("{path}.{key}");
+        match key.as_str() {
+            "element" => rule.element = as_str(value, &field)?.to_string(),
+            "attribute" => rule.attribute = Some(as_str(value, &field)?.to_string()),
+            "value" => rule.value = Some(as_str(value, &field)?.to_string()),
+            "under" => rule.under = Some(as_str(value, &field)?.to_string()),
+            "case_insensitive" => rule.case_insensitive = as_bool(value, &field)?,
+            "required_attribute" => {
+                rule.required_attribute = as_str(value, &field)?.to_string();
+            }
+            "required_value" => rule.required_value = as_str(value, &field)?.to_string(),
+            other => {
+                return Err(ConfigError::new(format!(
+                    "{field}: unknown key `{other}` in a liquibase require pattern"
+                )));
+            }
+        }
+    }
+    if rule.element.is_empty()
+        || rule.required_attribute.is_empty()
+        || rule.required_value.is_empty()
+    {
+        return Err(ConfigError::new(format!(
+            "{path}: `element`, `required_attribute` and `required_value` are required"
+        )));
+    }
+    Ok(rule)
+}
+
+fn parse_mybatis(
+    value: &Value,
+    origin: &str,
+    warnings: &mut Vec<String>,
+) -> Result<groovylint_resources::MybatisSettings, ConfigError> {
+    let table = as_table(value, "mybatis")?;
+    let mut settings = groovylint_resources::MybatisSettings::default();
+    for (key, value) in table {
+        match key.as_str() {
+            "forbid" => {
+                let entries = value.as_array().ok_or_else(|| {
+                    ConfigError::new("`mybatis.forbid` must be an array of strings")
+                })?;
+                for (index, entry) in entries.iter().enumerate() {
+                    let field = format!("mybatis.forbid[{index}]");
+                    settings.forbid.push(as_str(entry, &field)?.to_string());
+                }
+            }
+            "sql_literals" => {
+                settings.sql_literals = as_bool(value, "mybatis.sql_literals")?;
+            }
+            "allow_literals" => {
+                let entries = value.as_array().ok_or_else(|| {
+                    ConfigError::new("`mybatis.allow_literals` must be an array of strings")
+                })?;
+                for (index, entry) in entries.iter().enumerate() {
+                    let field = format!("mybatis.allow_literals[{index}]");
+                    settings
+                        .allow_literals
+                        .push(as_str(entry, &field)?.to_string());
+                }
+            }
+            "severity" => {
+                let text = as_str(value, "mybatis.severity")?;
+                settings.severity = Some(parse_severity(text).ok_or_else(|| {
+                    ConfigError::new(format!(
+                        "`mybatis.severity` must be info, warning or error, got `{text}`"
+                    ))
+                })?);
+            }
+            other => warnings.push(format!(
+                "{origin}: ignored unknown key `{other}` in `[mybatis]`"
             )),
         }
     }
@@ -534,6 +642,13 @@ element = "column"
 attribute = "defaultValue"
 value = "0"
 under = "addColumn"
+
+[[liquibase.require]]
+element = "column"
+attribute = "name"
+value = "tenant_code"
+required_attribute = "type"
+required_value = "varchar(20)"
 "#;
         let config = parse(text, "groovylint.toml").expect("config should parse");
         assert!(config.warnings.is_empty(), "{:?}", config.warnings);
@@ -543,6 +658,27 @@ under = "addColumn"
         assert_eq!(liquibase.forbid[0].id(), "sql");
         assert_eq!(liquibase.forbid[1].id(), "column@defaultValue<addColumn");
         assert_eq!(liquibase.forbid[1].value.as_deref(), Some("0"));
+        assert_eq!(liquibase.require.len(), 1);
+        assert_eq!(liquibase.require[0].required_attribute, "type");
+        assert!(config.has_analyzer());
+    }
+
+    #[test]
+    fn parses_mybatis_policy() {
+        let text = r#"
+version = 1
+
+[mybatis]
+severity = "warning"
+forbid = ["delete"]
+sql_literals = true
+allow_literals = ["%x%", "INACTIVE"]
+"#;
+        let config = parse(text, "groovylint.toml").expect("config should parse");
+        let mybatis = config.mybatis.clone().expect("mybatis section");
+        assert_eq!(mybatis.forbid, vec!["delete".to_string()]);
+        assert!(mybatis.sql_literals);
+        assert_eq!(mybatis.allow_literals.len(), 2);
         assert!(config.has_analyzer());
     }
 

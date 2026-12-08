@@ -48,6 +48,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `MyBatis` mapper XML checks: `<delete>` statements and quoted SQL literals
+  (`[mybatis]` configuration, `--resource` selection, allow-listed constants).
+- `[[liquibase.require]]`: positive attribute requirements with an optional
+  `under` scope and case-insensitive values (for example `tenant_code` must be
+  `varchar(20)` in table/column definitions).
+- Architecture `fieldType` constraint: a field must have one of the accepted
+  types or a declaration kind (`kind = "enum"`), with several entries per rule.
+- Module dependency rules now ignore intra-module and library references, so
+  `dependOnlyOn` describes project module dependencies.
 - `MissingOverrideAnnotation` resolves supertypes declared in other files through
   a new project type index (`ProjectIndexNeeds::TYPES`). The index is built lazily
   from the selected files and their ancestors, so a changed-files run stays fast;

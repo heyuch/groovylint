@@ -10,8 +10,9 @@ use regex::Regex;
 use crate::facts::{AnnotationFact, ClassFact, FieldFact, MethodFact, ParameterFact, ReturnKind};
 use crate::model::{
     ArchConfig, ClassKind, ClassPredicate, ConstantSpec, Constraint, Count, FieldPredicate,
-    MemberKind, MemberPredicate, MethodPredicate, ModulePredicate, PackagePredicate, PatternList,
-    Rule, Severity as ArchSeverity, Target, TargetRef, TargetType, TypeValue, Visibility,
+    FieldTypeSpec, MemberKind, MemberPredicate, MethodPredicate, ModulePredicate, PackagePredicate,
+    PatternList, Rule, Severity as ArchSeverity, Target, TargetRef, TargetType, TypeValue,
+    Visibility,
 };
 use crate::project::{Edge, Project};
 
@@ -259,6 +260,9 @@ impl Evaluator<'_> {
                 }
                 Constraint::ReturnsConstantOf(spec) => {
                     self.evaluate_returns_constant_of(rule, target_type, nodes, spec);
+                }
+                Constraint::FieldType(specs) => {
+                    self.evaluate_field_types(rule, target_type, nodes, specs);
                 }
             }
         }
@@ -580,6 +584,21 @@ impl Evaluator<'_> {
                 };
                 for &position in candidates {
                     let edge = &self.project.edges[position];
+                    // A module never depends on itself: intra-module references are
+                    // not architecture dependencies. Without this, a module rule such
+                    // as `domain-module notDependOn domain-module` would flag every
+                    // reference between two classes of the same module.
+                    if target_type == TargetType::Module
+                        && self
+                            .project
+                            .class(&edge.to)
+                            .is_none_or(|class| class.module == *node)
+                    {
+                        // Same module: not a dependency. Outside the project: there is
+                        // no module to compare, and `dependOnlyOn` is about project
+                        // modules, so a library reference must not count as a violation.
+                        continue;
+                    }
                     // `dependOnlyOn` describes the project's own architecture; JDK
                     // and language runtime types are not something every rule should
                     // list. Explicit `notDependOn` rules still see them.
@@ -871,6 +890,62 @@ impl Evaluator<'_> {
                 let mut single = BTreeSet::new();
                 single.insert(method_id);
                 self.evaluate_constraints(rule, TargetType::Method, &single, must);
+            }
+        }
+    }
+
+    fn evaluate_field_types(
+        &mut self,
+        rule: &Rule,
+        target_type: TargetType,
+        nodes: &BTreeSet<String>,
+        specs: &[FieldTypeSpec],
+    ) {
+        if target_type != TargetType::Class {
+            return;
+        }
+        for node in nodes {
+            let Some(class) = self.project.class(node).cloned() else {
+                continue;
+            };
+            for spec in specs {
+                for field in &class.fields {
+                    if field.name != spec.name {
+                        continue;
+                    }
+                    let written = field.type_name.as_deref().unwrap_or("<untyped>");
+                    let type_matches_spec = spec
+                        .types
+                        .iter()
+                        .any(|expected| type_matches(written, expected));
+                    let kind_matches_spec = spec.kind.is_some_and(|kind| {
+                        self.project
+                            .resolve_class(written, &class.fqn)
+                            .and_then(|fqn| self.project.class(&fqn))
+                            .is_some_and(|resolved| resolved.kind == ast_kind(kind))
+                    });
+                    if type_matches_spec || kind_matches_spec {
+                        continue;
+                    }
+                    let expected = if let Some(kind) = spec.kind {
+                        format!("{kind:?}").to_ascii_lowercase()
+                    } else {
+                        spec.types
+                            .iter()
+                            .map(|value| value.0.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" or ")
+                    };
+                    self.push_field(
+                        rule,
+                        &class,
+                        field,
+                        format!(
+                            "field `{}` must be {expected} (found `{written}`)",
+                            field.name
+                        ),
+                    );
+                }
             }
         }
     }

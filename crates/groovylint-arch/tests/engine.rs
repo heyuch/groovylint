@@ -220,3 +220,216 @@ allMethods = { match = { name = "getMTName" }, must = { returnsConstantOf = { fr
         "only the unresolved name and the literal are violations: {findings:?}"
     );
 }
+
+#[test]
+fn module_rules_ignore_references_inside_the_same_module() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    let sources = [
+        ("a-domain/build.gradle", ""),
+        (
+            "a-domain/src/main/groovy/com/x/a/One.groovy",
+            "package com.x.a\nclass One { Two two; com.x.b.Three three }\n",
+        ),
+        (
+            "a-domain/src/main/groovy/com/x/a/Two.groovy",
+            "package com.x.a\nclass Two {}\n",
+        ),
+        ("b-domain/build.gradle", ""),
+        (
+            "b-domain/src/main/groovy/com/x/b/Three.groovy",
+            "package com.x.b\nclass Three {}\n",
+        ),
+    ];
+    let project = project(root, &sources);
+    let config = parse_config(
+        r#"
+version = 1
+
+[targets]
+domain = { type = "module", name = "*-domain" }
+
+[[rule]]
+id = "domain-only-client"
+target = "domain"
+because = "domain modules may only depend on clients"
+
+[rule.must]
+notDependOn = ["domain"]
+"#,
+    )
+    .expect("config");
+    let findings = check(&config, &project);
+    let targets: Vec<&str> = findings
+        .iter()
+        .map(|finding| finding.message.as_str())
+        .collect();
+    assert_eq!(targets.len(), 1, "{targets:?}");
+    assert!(targets[0].contains("Three"), "{targets:?}");
+}
+
+#[test]
+fn module_depend_only_on_ignores_self_and_library_references() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    let sources = [
+        ("a-domain/build.gradle", ""),
+        (
+            "a-domain/src/main/groovy/com/x/a/One.groovy",
+            "package com.x.a\nimport org.springframework.beans.factory.annotation.Autowired\nclass One { Two two; com.x.b.Three three; @Autowired Object bean }\n",
+        ),
+        (
+            "a-domain/src/main/groovy/com/x/a/Two.groovy",
+            "package com.x.a\nclass Two {}\n",
+        ),
+        ("b-domain/build.gradle", ""),
+        (
+            "b-domain/src/main/groovy/com/x/b/Three.groovy",
+            "package com.x.b\nclass Three {}\n",
+        ),
+        ("c-client/build.gradle", ""),
+        (
+            "c-client/src/main/groovy/com/x/c/Client.groovy",
+            "package com.x.c\nclass Client {}\n",
+        ),
+    ];
+    let project = project(root, &sources);
+    let config = parse_config(
+        r#"
+version = 1
+
+[targets]
+domain = { type = "module", name = "*-domain" }
+client = { type = "module", name = "*-client" }
+
+[[rule]]
+id = "domain-only-client"
+target = "domain"
+because = "domain modules may only depend on clients"
+
+[rule.must]
+dependOnlyOn = ["client"]
+"#,
+    )
+    .expect("config");
+    let findings = check(&config, &project);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert!(
+        findings[0].message.contains("com.x.b.Three"),
+        "{findings:?}"
+    );
+}
+
+#[test]
+fn field_type_and_constant_return_contracts() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    let sources = [
+        ("customer-infra/build.gradle", ""),
+        (
+            "customer-infra/src/main/groovy/com/x/po/CustomerAssetPO.groovy",
+            "package com.x.po\n\
+             class CustomerAssetPO {\n\
+                 static final String TABLE_NAME = 'customer_asset'\n\
+                 String status\n\
+                 String getDatabaseTableName() { return TABLE_NAME }\n\
+                 String literalName() { return 'literal' }\n\
+             }\n",
+        ),
+    ];
+    let project = project(root, &sources);
+    let config = parse_config(
+        r#"
+version = 1
+
+[targets]
+po = { type = "class", name = "*PO" }
+table-name = { type = "method", in = "po", name = "getDatabaseTableName" }
+
+[[rule]]
+id = "po-status-enum"
+target = "po"
+because = "status must be an enum"
+
+[rule.must]
+fieldType = [{ name = "status", type = ["ActiveOrInactiveEnum"] }]
+
+[[rule]]
+id = "table-name-constant"
+target = "table-name"
+because = "return a constant"
+
+[rule.must]
+returnsConstantOf = { from = ["any"] }
+"#,
+    )
+    .expect("config");
+    let findings = check(&config, &project);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].rule, "po-status-enum");
+    assert!(findings[0].message.contains("status"));
+    assert!(findings[0].message.contains("ActiveOrInactiveEnum"));
+}
+
+#[test]
+fn mt_name_contract_allows_null_and_master_table_constants() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    let sources = [
+        ("mods/build.gradle", ""),
+        (
+            "mods/src/main/groovy/com/x/MasterTableConst.groovy",
+            "package com.x\nclass MasterTableConst { static final String A = 'a' }\n",
+        ),
+        (
+            "mods/src/main/groovy/com/x/Good.groovy",
+            "package com.x\nenum Good implements BaseEnum { String getMTName() { return MasterTableConst.A } }\n",
+        ),
+        (
+            "mods/src/main/groovy/com/x/NullOk.groovy",
+            "package com.x\nenum NullOk implements BaseEnum { String getMTName() { return null } }\n",
+        ),
+        (
+            "mods/src/main/groovy/com/x/Bad.groovy",
+            "package com.x\nenum Bad implements BaseEnum { static final String B = 'b'; String getMTName() { return B } }\n",
+        ),
+        (
+            "mods/src/main/groovy/com/x/Literal.groovy",
+            "package com.x\nenum Literal implements BaseEnum { String getMTName() { return 'x' } }\n",
+        ),
+    ];
+    let project = project(root, &sources);
+    let config = parse_config(
+        r#"
+version = 1
+
+[targets]
+base-enum = { type = "class", implements = ["BaseEnum"] }
+master = { type = "class", name = "MasterTableConst" }
+mt-name = { type = "method", in = "base-enum", name = "getMTName" }
+
+[[rule]]
+id = "mt-name"
+target = "mt-name"
+because = "only MasterTableConst constants or null"
+
+[rule.must]
+returnsConstantOf = { from = ["master"], orNull = true }
+"#,
+    )
+    .expect("config");
+    let findings = check(&config, &project);
+    assert_eq!(findings.len(), 2, "{findings:?}");
+    assert!(
+        findings
+            .iter()
+            .any(|finding| finding.path.ends_with("Bad.groovy")),
+        "{findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|finding| finding.path.ends_with("Literal.groovy")),
+        "{findings:?}"
+    );
+}

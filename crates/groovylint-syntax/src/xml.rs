@@ -21,7 +21,7 @@ impl XmlDocument {
     pub fn element(&self, index: usize) -> Option<&XmlElement> {
         match self.nodes.get(index) {
             Some(XmlNode::Element(element)) => Some(element),
-            Some(XmlNode::Comment(_)) | None => None,
+            Some(XmlNode::Comment(_) | XmlNode::Text(_)) | None => None,
         }
     }
 }
@@ -33,6 +33,8 @@ pub enum XmlNode {
     Element(XmlElement),
     /// A comment.
     Comment(XmlComment),
+    /// A text or CDATA node.
+    Text(XmlText),
 }
 
 /// An element with its attributes and position.
@@ -79,6 +81,19 @@ pub struct XmlComment {
     pub depth: usize,
 }
 
+/// Text content, retained for SQL bodies.
+#[derive(Clone, Debug)]
+pub struct XmlText {
+    /// Text content.
+    pub text: String,
+    /// Byte offset of the first character.
+    pub start: usize,
+    /// Byte offset just past the last character.
+    pub end: usize,
+    /// Number of element ancestors.
+    pub depth: usize,
+}
+
 /// Parses XML into a document-ordered node list.
 pub fn parse(text: &str) -> Result<XmlDocument, roxmltree::Error> {
     let document = roxmltree::Document::parse(text)?;
@@ -110,6 +125,16 @@ pub fn parse(text: &str) -> Result<XmlDocument, roxmltree::Error> {
                     parent,
                 }));
                 stack.push((depth, index));
+            }
+            NodeType::Text => {
+                let depth = node.ancestors().filter(roxmltree::Node::is_element).count();
+                let range = node.range();
+                nodes.push(XmlNode::Text(XmlText {
+                    text: node.text().unwrap_or_default().to_string(),
+                    start: range.start,
+                    end: range.end,
+                    depth,
+                }));
             }
             NodeType::Comment => {
                 let depth = node.ancestors().filter(roxmltree::Node::is_element).count();
@@ -143,7 +168,7 @@ mod tests {
             .iter()
             .filter_map(|node| match node {
                 XmlNode::Element(element) => Some(element.name.as_str()),
-                XmlNode::Comment(_) => None,
+                XmlNode::Comment(_) | XmlNode::Text(_) => None,
             })
             .collect();
         assert_eq!(names, ["root", "changeSet", "sql"]);
@@ -172,7 +197,7 @@ mod tests {
             .iter()
             .find_map(|node| match node {
                 XmlNode::Comment(comment) => Some(comment),
-                XmlNode::Element(_) => None,
+                XmlNode::Element(_) | XmlNode::Text(_) => None,
             })
             .expect("comment");
         assert!(comment.text.contains("static-checks-disable-next"));

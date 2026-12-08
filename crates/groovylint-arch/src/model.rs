@@ -284,6 +284,20 @@ pub struct AnnotationArgument {
     pub value: String,
 }
 
+/// One "field named `name` must have one of `types`" contract.
+///
+/// The field may be absent; the constraint only validates the type when the
+/// field exists. Several entries let one rule cover several fields.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FieldTypeSpec {
+    /// Field name, exact.
+    pub name: String,
+    /// Accepted written types (simple or qualified names).
+    pub types: Vec<TypeValue>,
+    /// Accepted declaration kind, resolved through the project index.
+    pub kind: Option<ClassKind>,
+}
+
 /// A requirement on a method's return value: every `return` must be a constant.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ConstantSpec {
@@ -342,6 +356,8 @@ pub enum Constraint {
     AllParams(Vec<ParamPredicate>),
     Visibility(Visibility),
     ReturnsConstantOf(ConstantSpec),
+    /// Fields named in the spec must have one of the accepted types.
+    FieldType(Vec<FieldTypeSpec>),
     Children(Vec<String>),
     Counts(BTreeMap<String, Count>),
     Acyclic(bool),

@@ -11,13 +11,15 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use groovylint_core::Severity;
-use groovylint_syntax::xml::{self, XmlComment, XmlDocument, XmlElement, XmlNode};
+use groovylint_syntax::xml::{self, XmlComment, XmlDocument, XmlElement, XmlNode, XmlText};
 
 /// Settings for the Liquibase rule family.
 #[derive(Clone, Debug, Default)]
 pub struct LiquibaseSettings {
     /// Change shapes that must not appear.
     pub forbid: Vec<ForbidPattern>,
+    /// Shapes that must carry an attribute with a given value.
+    pub require: Vec<RequirePattern>,
     /// Whether `<rollback>` sections are checked too.
     pub include_rollback: bool,
     /// Severity of every finding.
@@ -96,6 +98,54 @@ impl ForbidPattern {
     }
 }
 
+/// One "elements matching a selector must carry an attribute value" rule.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RequirePattern {
+    /// Element local name.
+    pub element: String,
+    /// Attribute that selects the element, when set.
+    pub attribute: Option<String>,
+    /// Glob the selecting attribute must match, when set.
+    pub value: Option<String>,
+    /// Required direct parent element, when set.
+    pub under: Option<String>,
+    /// Attribute that must be present with the required value.
+    pub required_attribute: String,
+    /// Required value (glob).
+    pub required_value: String,
+    /// Compare the required value case-insensitively (SQL type spellings).
+    pub case_insensitive: bool,
+}
+
+impl RequirePattern {
+    /// Stable category used as the diagnostic rule name.
+    #[must_use]
+    pub fn id(&self) -> String {
+        format!("require:{}@{}", self.element, self.required_attribute)
+    }
+}
+
+/// Settings for the `MyBatis` mapper XML checks.
+#[derive(Clone, Debug, Default)]
+pub struct MybatisSettings {
+    /// Statement elements that must not appear, for example `delete`.
+    pub forbid: Vec<String>,
+    /// Whether quoted SQL literals are reported.
+    pub sql_literals: bool,
+    /// Literal contents that are allowed (glob).
+    pub allow_literals: Vec<String>,
+    /// Severity of every finding.
+    pub severity: Option<Severity>,
+}
+
+/// Whether `path` is a `MyBatis` mapper XML.
+#[must_use]
+pub fn is_mapper_path(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.ends_with("Mapper.xml"))
+}
+
 /// One resource file supplied to the check.
 #[derive(Clone, Debug)]
 pub struct ResourceFile {
@@ -137,6 +187,107 @@ pub fn check_liquibase(
         scanner.scan_file(file);
     }
     scanner.finish()
+}
+
+/// Scans mapper XML files and reports only findings in `selected`.
+#[must_use]
+pub fn check_mybatis(
+    files: &[ResourceFile],
+    selected: &BTreeSet<PathBuf>,
+    settings: &MybatisSettings,
+) -> Vec<ResourceFinding> {
+    let mut findings = Vec::new();
+    for file in files {
+        let is_selected = selected.contains(&file.path);
+        let Ok(document) = xml::parse(&file.text) else {
+            continue;
+        };
+        let mut statement: Option<usize> = None;
+        for node in &document.nodes {
+            match node {
+                XmlNode::Element(element) => {
+                    if let Some(depth) = statement
+                        && element.depth <= depth
+                    {
+                        statement = None;
+                    }
+                    if is_selected && settings.forbid.iter().any(|name| name == &element.name) {
+                        findings.push(ResourceFinding {
+                            path: file.path.clone(),
+                            start: element.start,
+                            rule: format!("mybatis.{}", element.name),
+                            message: format!(
+                                "MyBatis mapper 不允许出现 <{}>：删除一律逻辑删除，通过 update 实现",
+                                element.name
+                            ),
+                        });
+                    }
+                    if is_statement(&element.name) {
+                        statement = Some(element.depth);
+                    }
+                }
+                XmlNode::Text(text) => {
+                    if !is_selected || !settings.sql_literals {
+                        continue;
+                    }
+                    let Some(depth) = statement else {
+                        continue;
+                    };
+                    if text.depth <= depth {
+                        continue;
+                    }
+                    collect_literals(&file.path, text, settings, &mut findings);
+                }
+                XmlNode::Comment(_) => {}
+            }
+        }
+    }
+    findings.sort_by(|left, right| {
+        left.path
+            .cmp(&right.path)
+            .then(left.start.cmp(&right.start))
+    });
+    findings
+}
+
+fn is_statement(name: &str) -> bool {
+    matches!(name, "select" | "update" | "insert" | "delete" | "sql")
+}
+
+fn collect_literals(
+    path: &Path,
+    text: &XmlText,
+    settings: &MybatisSettings,
+    findings: &mut Vec<ResourceFinding>,
+) {
+    let mut rest = text.text.as_str();
+    let mut consumed = 0;
+    while let Some(start) = rest.find('\'') {
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('\'') else {
+            break;
+        };
+        let literal = &after[..end];
+        let offset = text.start + consumed + start;
+        consumed += start + 1 + end + 1;
+        rest = &after[end + 1..];
+        if literal.is_empty()
+            || settings
+                .allow_literals
+                .iter()
+                .any(|allowed| glob_matches(allowed, literal))
+        {
+            continue;
+        }
+        findings.push(ResourceFinding {
+            path: path.to_path_buf(),
+            start: offset,
+            rule: "sql-literal".to_string(),
+            message: format!(
+                "SQL 里出现字面量 '{literal}'：应改为 #{{}} 参数传递，或把允许的值加入 allow_literals"
+            ),
+        });
+    }
 }
 
 /// Whether `path` is a changelog the context scan should read.
@@ -214,6 +365,7 @@ impl<'a> LiquibaseScanner<'a> {
                 XmlNode::Element(element) => {
                     self.element(file, selected, element, &document, &mut state);
                 }
+                XmlNode::Text(_) => {}
             }
         }
     }
@@ -303,12 +455,72 @@ impl<'a> LiquibaseScanner<'a> {
         }
 
         self.match_patterns(file, selected, element, document, state);
+        self.match_requirements(file, selected, element, document, state);
         if element.is("include") {
             self.collect_include(file, element);
         } else if element.is("includeAll") {
             self.collect_include_all(file, element);
         }
         self.track_tables(file, element);
+    }
+
+    fn match_requirements(
+        &mut self,
+        file: &ResourceFile,
+        selected: bool,
+        element: &XmlElement,
+        document: &XmlDocument,
+        state: &FileState,
+    ) {
+        let parent = element.parent.and_then(|index| document.element(index));
+        for pattern in self.settings.require.clone() {
+            if element.name != pattern.element {
+                continue;
+            }
+            if let Some(under) = &pattern.under
+                && parent.is_none_or(|parent| parent.name != *under)
+            {
+                continue;
+            }
+            if let Some(attribute) = &pattern.attribute {
+                let Some(value) = element.attribute(attribute) else {
+                    continue;
+                };
+                if pattern
+                    .value
+                    .as_ref()
+                    .is_some_and(|expected| !glob_matches(expected, value))
+                {
+                    continue;
+                }
+            }
+            let actual = element.attribute(&pattern.required_attribute);
+            let satisfied = actual.is_some_and(|value| {
+                if pattern.case_insensitive {
+                    glob_matches(
+                        &pattern.required_value.to_ascii_lowercase(),
+                        &value.to_ascii_lowercase(),
+                    )
+                } else {
+                    glob_matches(&pattern.required_value, value)
+                }
+            });
+            if satisfied || !selected || state.is_suppressed(&pattern.id(), element.depth) {
+                continue;
+            }
+            self.findings.push(ResourceFinding {
+                path: file.path.clone(),
+                start: element.start,
+                rule: pattern.id(),
+                message: format!(
+                    "<{}> 必须带有 {}={}（当前为 {}）",
+                    element.name,
+                    pattern.required_attribute,
+                    pattern.required_value,
+                    actual.map_or("缺失", |value| value)
+                ),
+            });
+        }
     }
 
     fn match_patterns(

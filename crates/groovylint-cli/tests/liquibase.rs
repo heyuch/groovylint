@@ -130,7 +130,7 @@ fn selected_files_outside_db_scripts_are_ignored_with_a_warning() {
     assert_eq!(rules(&output), Vec::new());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("not under a db-scripts directory"),
+        stderr.contains("neither a Liquibase changelog nor a MyBatis mapper"),
         "{stderr}"
     );
 }

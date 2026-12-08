@@ -12,10 +12,10 @@ use toml::map::Map;
 use crate::error::{ParseError, Result};
 use crate::model::{
     AnnotationArgument, ArchConfig, ClassKind, ClassPredicate, ClassTarget, ConstantSpec,
-    Constraint, Count, FieldPredicate, MemberKind, MemberPredicate, MethodPredicate, MethodTarget,
-    Modifier, ModulePredicate, ModuleTarget, Must, PackagePredicate, PackageTarget, ParamPredicate,
-    PatternList, ProjectConfig, RoleRef, Rule, RuleScope, Severity, SourceSet, StructureGroup,
-    StructureRole, Target, TargetRef, TargetType, TypeValue, Visibility,
+    Constraint, Count, FieldPredicate, FieldTypeSpec, MemberKind, MemberPredicate, MethodPredicate,
+    MethodTarget, Modifier, ModulePredicate, ModuleTarget, Must, PackagePredicate, PackageTarget,
+    ParamPredicate, PatternList, ProjectConfig, RoleRef, Rule, RuleScope, Severity, SourceSet,
+    StructureGroup, StructureRole, Target, TargetRef, TargetType, TypeValue, Visibility,
 };
 
 /// Parse an architecture configuration from TOML.
@@ -525,6 +525,7 @@ fn parse_constraint(key: &str, value: Value, path: &str) -> Result<Constraint> {
         "returnsConstantOf" => Ok(Constraint::ReturnsConstantOf(parse_constant_spec(
             value, path,
         )?)),
+        "fieldType" => Ok(Constraint::FieldType(parse_field_types(value, path)?)),
         "children" => Ok(Constraint::Children(parse_strings(value, path)?)),
         "counts" => Ok(Constraint::Counts(parse_counts(value, path)?)),
         "acyclic" => Ok(Constraint::Acyclic(as_bool(value, path)?)),
@@ -651,6 +652,52 @@ fn parse_constant_spec(value: Value, path: &str) -> Result<ConstantSpec> {
         return Err(ParseError::new(path, "`from` must not be empty"));
     }
     Ok(ConstantSpec { from, or_null })
+}
+
+fn parse_field_types(value: Value, path: &str) -> Result<Vec<FieldTypeSpec>> {
+    let entries = as_array(value, path)?;
+    if entries.is_empty() {
+        return Err(ParseError::new(path, "`fieldType` must not be empty"));
+    }
+    let mut specs = Vec::new();
+    for (index, entry) in entries.into_iter().enumerate() {
+        let item = format!("{path}[{index}]");
+        let table = as_table(entry, &item)?;
+        let mut name = None;
+        let mut types = None;
+        let mut kind = None;
+        for (key, value) in table {
+            match key.as_str() {
+                "name" => name = Some(as_string(value, &format!("{item}.name"))?),
+                "type" => types = Some(parse_type_values(value, &format!("{item}.type"))?),
+                "kind" => {
+                    let text = as_string(value, &format!("{item}.kind"))?;
+                    kind = Some(ClassKind::parse(&text).ok_or_else(|| {
+                        ParseError::new(
+                            format!("{item}.kind"),
+                            format!("unknown class kind `{text}`"),
+                        )
+                    })?);
+                }
+                other => {
+                    return Err(ParseError::new(
+                        format!("{item}.{other}"),
+                        "expected `name`, `type` or `kind`",
+                    ));
+                }
+            }
+        }
+        let name = name.ok_or_else(|| ParseError::new(&item, "`name` is required"))?;
+        if types.is_none() && kind.is_none() {
+            return Err(ParseError::new(&item, "`type` or `kind` is required"));
+        }
+        specs.push(FieldTypeSpec {
+            name,
+            types: types.unwrap_or_default(),
+            kind,
+        });
+    }
+    Ok(specs)
 }
 
 fn parse_field_predicates(value: Value, path: &str) -> Result<Vec<FieldPredicate>> {
@@ -1380,7 +1427,8 @@ fn constraint_allowed(constraint: &Constraint, target_type: TargetType) -> bool 
         | Constraint::AllMembers(_)
         | Constraint::AllMethods(_)
         | Constraint::AllMethodsWhere { .. }
-        | Constraint::AllFields(_) => target_type == TargetType::Class,
+        | Constraint::AllFields(_)
+        | Constraint::FieldType(_) => target_type == TargetType::Class,
         Constraint::RawReturnType(_)
         | Constraint::NotRawReturnType(_)
         | Constraint::AllParams(_)
@@ -1410,6 +1458,7 @@ fn constraint_name(constraint: &Constraint) -> &'static str {
         Constraint::AllParams(_) => "allParams",
         Constraint::Visibility(_) => "visibility",
         Constraint::ReturnsConstantOf(_) => "returnsConstantOf",
+        Constraint::FieldType(_) => "fieldType",
         Constraint::Children(_) => "children",
         Constraint::Counts(_) => "counts",
         Constraint::Acyclic(_) => "acyclic",

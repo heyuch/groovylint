@@ -340,43 +340,94 @@ struct Analysis {
 fn append_resource_reports(
     by_path: &mut BTreeMap<PathBuf, FileReport>,
     request: &AnalysisRequest,
-    settings: &groovylint_resources::LiquibaseSettings,
+    liquibase: Option<&groovylint_resources::LiquibaseSettings>,
+    mybatis: Option<&groovylint_resources::MybatisSettings>,
     root: &Path,
 ) -> Result<()> {
-    let context = discovery::collect_changelogs(root, &request.exclude)?;
-    if context.is_empty() {
+    let changelogs = if liquibase.is_some() {
+        discovery::collect_changelogs(root, &request.exclude)?
+    } else {
+        Vec::new()
+    };
+    let mappers = if mybatis.is_some() {
+        discovery::collect_mapper_xml(root, &request.exclude)?
+    } else {
+        Vec::new()
+    };
+    if changelogs.is_empty() && mappers.is_empty() {
         return Ok(());
     }
-    let selected = resolve_resource_selection(request, &context);
+    let selected = resolve_resource_selection(request, &changelogs, &mappers);
     if selected.is_empty() {
         return Ok(());
     }
 
+    if let Some(settings) = liquibase {
+        let (files, texts) = read_resources(&changelogs, root);
+        let findings = groovylint_resources::check_liquibase(&files, &selected, settings);
+        push_resource_findings(
+            by_path,
+            findings,
+            settings.severity.unwrap_or(Severity::Warning),
+            "liquibase",
+            &texts,
+        );
+    }
+    if let Some(settings) = mybatis {
+        let (files, texts) = read_resources(&mappers, root);
+        let findings = groovylint_resources::check_mybatis(&files, &selected, settings);
+        push_resource_findings(
+            by_path,
+            findings,
+            settings.severity.unwrap_or(Severity::Warning),
+            "mybatis",
+            &texts,
+        );
+    }
+    Ok(())
+}
+
+fn read_resources(
+    paths: &[PathBuf],
+    root: &Path,
+) -> (
+    Vec<groovylint_resources::ResourceFile>,
+    BTreeMap<PathBuf, String>,
+) {
     let mut files = Vec::new();
     let mut texts = BTreeMap::new();
-    for path in &context {
-        if let Ok(text) = fs::read_to_string(path) {
-            texts.insert(path.clone(), text.clone());
-            let display = relative_path(path, root);
-            let module = groovylint_semantics::module_for(path, root);
-            files.push(groovylint_resources::ResourceFile {
-                path: path.clone(),
-                display,
-                module,
-                text,
-            });
-        }
+    for path in paths {
+        let Ok(text) = fs::read_to_string(path) else {
+            continue;
+        };
+        texts.insert(path.clone(), text.clone());
+        let display = relative_path(path, root);
+        let module = groovylint_semantics::module_for(path, root);
+        files.push(groovylint_resources::ResourceFile {
+            path: path.clone(),
+            display,
+            module,
+            text,
+        });
     }
+    (files, texts)
+}
 
-    let severity = settings.severity.unwrap_or(Severity::Warning);
-    for finding in groovylint_resources::check_liquibase(&files, &selected, settings) {
+fn push_resource_findings(
+    by_path: &mut BTreeMap<PathBuf, FileReport>,
+    findings: Vec<groovylint_resources::ResourceFinding>,
+    severity: Severity,
+    kind: &str,
+    texts: &BTreeMap<PathBuf, String>,
+) {
+    for finding in findings {
         let diagnostic = Diagnostic::new(
             finding.rule,
             severity,
             finding.message,
             groovylint_core::Span::new(finding.start, finding.start + 1),
         )
-        .with_kind("liquibase");
+        .with_kind(kind);
         let path = finding.path;
         let text = texts.get(&path).cloned().unwrap_or_default();
         by_path
@@ -388,40 +439,41 @@ fn append_resource_reports(
             .diagnostics
             .push(diagnostic);
     }
-    Ok(())
 }
 
-/// Expands `--resource` into the selected changelogs; an empty list means all of
+/// Expands `--resource` into the selected resources; an empty list means all of
 /// them on a full run and none on a changed-only run.
 fn resolve_resource_selection(
     request: &AnalysisRequest,
-    context: &[PathBuf],
+    changelogs: &[PathBuf],
+    mappers: &[PathBuf],
 ) -> std::collections::BTreeSet<PathBuf> {
     use std::collections::BTreeSet;
 
+    let context: Vec<&PathBuf> = changelogs.iter().chain(mappers).collect();
     if request.resources.is_empty() {
         if request.changed.requested() {
             return BTreeSet::new();
         }
-        return context.iter().cloned().collect();
+        return context.into_iter().cloned().collect();
     }
 
     let mut selected = BTreeSet::new();
     for path in &request.resources {
         let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.clone());
         if canonical.is_dir() {
-            for file in context {
+            for file in &context {
                 if file.starts_with(&canonical) {
-                    selected.insert(file.clone());
+                    selected.insert((*file).clone());
                 }
             }
             continue;
         }
-        if context.contains(&canonical) {
+        if context.iter().any(|file| **file == canonical) {
             selected.insert(canonical);
         } else {
             eprintln!(
-                "warning: --resource {} is not under a db-scripts directory",
+                "warning: --resource {} is neither a Liquibase changelog nor a MyBatis mapper",
                 path.display()
             );
         }
@@ -444,6 +496,7 @@ struct ResolvedAnalysis {
     arch: Option<groovylint_arch::ArchConfig>,
     nullcheck: Option<NullcheckRequest>,
     liquibase: Option<groovylint_resources::LiquibaseSettings>,
+    mybatis: Option<groovylint_resources::MybatisSettings>,
     visibility: EnumVisibility,
     baseline: Option<PathBuf>,
 }
@@ -465,12 +518,16 @@ fn resolve_analysis(
     let liquibase = configuration
         .as_ref()
         .and_then(|config| config.liquibase.clone());
+    let mybatis = configuration
+        .as_ref()
+        .and_then(|config| config.mybatis.clone());
 
     if request.analyzers == Analyzers::All
         && engine.is_none()
         && architecture.is_none()
         && nullcheck.is_none()
         && liquibase.is_none()
+        && mybatis.is_none()
     {
         bail!(
             "analyze requires at least one analyzer: configure [rules], [architecture] or [nullcheck], or pass --rules/--arch-config/--nullcheck"
@@ -497,6 +554,7 @@ fn resolve_analysis(
         arch: architecture,
         nullcheck,
         liquibase,
+        mybatis,
         visibility,
         baseline,
     })
@@ -576,8 +634,9 @@ fn resolve_engine(
     }
 
     let engine = selection.map(|selection| Engine::from_entries(registry, &selection.rules));
-    let has_liquibase = configuration.is_some_and(|config| config.liquibase.is_some());
-    if request.analyzers == Analyzers::Rules && engine.is_none() && !has_liquibase {
+    let has_resources =
+        configuration.is_some_and(|config| config.liquibase.is_some() || config.mybatis.is_some());
+    if request.analyzers == Analyzers::Rules && engine.is_none() && !has_resources {
         bail!("`check` needs a ruleset: `{ruleset_label}` has no [rules] entries");
     }
     report_unsupported_rules(engine.as_ref(), &ruleset_label);
@@ -704,6 +763,7 @@ fn collect_analysis(request: &AnalysisRequest) -> Result<Analysis> {
         arch,
         nullcheck,
         liquibase,
+        mybatis,
         visibility,
         baseline,
     } = resolve_analysis(request, &registry)?;
@@ -784,8 +844,14 @@ fn collect_analysis(request: &AnalysisRequest) -> Result<Analysis> {
         // A resource-only run still has work: the XML rules do not need a
         // Groovy source file.
         let mut by_path = BTreeMap::new();
-        if let Some(settings) = liquibase.as_ref() {
-            append_resource_reports(&mut by_path, request, settings, &root)?;
+        if liquibase.is_some() || mybatis.is_some() {
+            append_resource_reports(
+                &mut by_path,
+                request,
+                liquibase.as_ref(),
+                mybatis.as_ref(),
+                &root,
+            )?;
         }
         let mut reports: Vec<FileReport> = by_path.into_values().collect();
         for report in &mut reports {
@@ -1012,8 +1078,14 @@ fn collect_analysis(request: &AnalysisRequest) -> Result<Analysis> {
                 .push(diagnostic);
         }
     }
-    if let Some(settings) = liquibase.as_ref() {
-        append_resource_reports(&mut by_path, request, settings, &root)?;
+    if liquibase.is_some() || mybatis.is_some() {
+        append_resource_reports(
+            &mut by_path,
+            request,
+            liquibase.as_ref(),
+            mybatis.as_ref(),
+            &root,
+        )?;
     }
     let mut reports: Vec<FileReport> = by_path.into_values().collect();
     for report in &mut reports {

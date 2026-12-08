@@ -155,9 +155,67 @@ groovylint check --config groovylint.toml \
   --resource customer-infrastructure/src/main/resources/db-scripts/db-ddl/new.xml .
 ```
 
+`[[liquibase.require]]` is the positive form: elements that match a selector
+must carry an attribute with a given value.
+
+```toml
+[[liquibase.require]]
+element = "column"
+attribute = "name"
+value = "tenant_code"
+under = "createTable"          # only column definitions, not index columns
+required_attribute = "type"
+required_value = "varchar(20)"
+case_insensitive = true        # SQL type spellings vary in case
+```
+
 Cross-file checks (table-in-multiple-files, not-included) stay inside one module:
 the module is derived from the file path, so two modules may use the same table
 name without a finding, matching the reference checker.
+
+### MyBatis mapper XML
+
+`[mybatis]` checks `*Mapper.xml` resources:
+
+```toml
+[mybatis]
+severity = "warning"
+forbid = ["delete"]            # statement elements that must not exist
+sql_literals = true            # quoted SQL literals must be #{} parameters
+allow_literals = ["%", "%*%"]  # glob allow-list for legitimate constants
+```
+
+`--resource` selects which mapper files are reported on; like the changelog
+checks, only selected files produce findings. A helper function is a literal
+inside `<select>`/`<update>`/`<insert>`/`<delete>`/`<sql>` text, outside `#{}`.
+
+### Architecture field contracts
+
+`fieldType` enforces the declared type of a field. It accepts explicit types or
+a declaration kind resolved through the project index, and several entries cover
+several fields:
+
+```toml
+[architecture.targets.po-class]
+type = "class"
+name = "*PO"
+
+[[architecture.rule]]
+id = "po-status-enum"
+target = "po-class"
+because = "状态字段必须使用枚举"
+[architecture.rule.must]
+fieldType = [{ name = "status", kind = "enum" }]
+```
+
+`kind = "enum"` accepts any project enum; `type = ["ActiveOrInactiveEnum"]`
+pins one. `returnsConstantOf = { from = ["any"] }` requires every `return` to be
+a `static final` field.
+
+Module rules ignore references inside the same module and references outside the
+project (libraries have no module to compare), so
+`dependOnlyOn = ["client-module"]` describes project module dependencies rather
+than every import.
 
 ### Project index
 

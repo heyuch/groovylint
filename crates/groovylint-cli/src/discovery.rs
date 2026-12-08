@@ -57,6 +57,24 @@ pub fn collect_changelogs(root: &Path, excludes: &[String]) -> Result<Vec<PathBu
     Ok(files)
 }
 
+/// Collects `MyBatis` mapper XML files under `root`.
+pub fn collect_mapper_xml(root: &Path, excludes: &[String]) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let walker = WalkBuilder::new(root).standard_filters(true).build();
+    for entry in walker {
+        let entry = entry.with_context(|| format!("failed to walk {}", root.display()))?;
+        if entry.file_type().is_some_and(|kind| kind.is_file())
+            && groovylint_resources::is_mapper_path(entry.path())
+            && !is_excluded(entry.path(), excludes)
+        {
+            files.push(entry.into_path());
+        }
+    }
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
 fn is_excluded(path: &Path, excludes: &[String]) -> bool {
     if excludes.is_empty() {
         return false;
