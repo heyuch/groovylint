@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-08
+
+### Fixed
+
+- Architecture class targets now match a class by its simple name **or** its
+  fully qualified name. A target like `name = "com.bytesforce.pub.AppContext"`
+  previously never matched, so rules such as `notDependOn = ["app-context"]`
+  reported nothing.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added

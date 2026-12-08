@@ -10,7 +10,7 @@ one at runtime, creates lint tasks, and hooks them into `check`.
 // build.gradle.kts
 plugins {
     groovy
-    id("io.github.heyuch.groovylint") version "0.2.0"
+    id("io.github.heyuch.groovylint") version "0.2.1"
 }
 
 groovylint {
