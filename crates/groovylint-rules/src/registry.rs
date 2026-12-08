@@ -94,7 +94,6 @@ impl RuleRegistry {
         descriptors.extend(crate::rules::junit::descriptors());
         descriptors.extend(crate::rules::comments::descriptors());
         descriptors.extend(crate::rules::unnecessary::descriptors());
-        descriptors.extend(crate::rules::delegation::descriptors());
         descriptors.extend(crate::rules::design::design_descriptors());
         descriptors.extend(crate::rules::design::exception_descriptors());
         descriptors.extend(crate::rules::misc::concurrency_descriptors());

@@ -833,7 +833,7 @@ refactored before another project depends on it:
 Status: implemented in 0.3.0 as the architecture `notDelegatesTo` constraint
 (target language for the class/method selection, delegate matched by its resolved
 type, four body shapes including assign-then-return). The old `RepositoryDelegation`
-rule is deprecated and may be removed in 0.4.
+rule has been removed; `notDelegatesTo` is the only form.
 
 ## 8. Non-goals and anti-goals
 
