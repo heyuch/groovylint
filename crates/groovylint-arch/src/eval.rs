@@ -384,7 +384,11 @@ impl Evaluator<'_> {
         predicate: &ClassPredicate,
     ) -> bool {
         match predicate {
-            ClassPredicate::Name(patterns) => matches_name(patterns, &class.name),
+            ClassPredicate::Name(patterns) => {
+                // A configuration may name a class by its simple name or its FQN;
+                // both are useful (`AppContext` vs `com.bytesforce.pub.AppContext`).
+                matches_name(patterns, &class.name) || matches_name(patterns, &class.fqn)
+            }
             ClassPredicate::NameMatches(pattern) => matches_regex(pattern, &class.name),
             ClassPredicate::In(reference) => self.node_in_target(node, reference),
             ClassPredicate::AnyOf(refs) => self.target_nodes_any(refs, node),

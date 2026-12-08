@@ -433,3 +433,37 @@ returnsConstantOf = { from = ["master"], orNull = true }
         "{findings:?}"
     );
 }
+
+#[test]
+fn class_targets_match_fully_qualified_names() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    let sources = [
+        ("mod/build.gradle", ""),
+        (
+            "mod/src/main/groovy/com/x/Foo.groovy",
+            "package com.x\nclass Foo {}\n",
+        ),
+    ];
+    let project = project(root, &sources);
+    let config = parse_config(
+        r#"
+version = 1
+
+[targets]
+foo = { type = "class", name = "com.x.Foo" }
+
+[[rule]]
+id = "no-foo"
+target = "foo"
+because = "no Foo"
+
+[rule.must]
+exist = false
+"#,
+    )
+    .expect("config");
+    let findings = check(&config, &project);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].rule, "no-foo");
+}
