@@ -5,6 +5,7 @@ members = [
     "crates/groovylint-arch",
     "crates/groovylint-cli",
     "crates/groovylint-config",
+    "crates/groovylint-resources",
     "crates/groovylint-core",
     "crates/groovylint-rules",
     "crates/groovylint-semantics",

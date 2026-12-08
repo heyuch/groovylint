@@ -26,7 +26,15 @@ analysis.
   - `AstRule` receives enter/exit events from the shared traversal;
   - `FileRule` is reserved for deferred/file-level analyses.
 - CodeNarc XML ruleset loading, including the vendored CodeNarc 4.0.0
-  `rulesets/basic.xml` default.
+  `rulesets/basic.xml` default, plus a native `groovylint.toml` that selects
+  rules, architecture and nullness in one file
+  ([`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)). XML rulesets are imported
+  into the same configuration model.
+- Project-wide rules that compare one file with the rest of the project:
+  `EnumLiteral` (a string literal where the project declares an enum constant)
+  and `I18nText` (raw text passed to an `@I18nText` parameter), backed by a
+  declaration index built once per run
+  ([`docs/PROJECT-RULES.md`](docs/PROJECT-RULES.md)).
 - Parallel file discovery and linting via Rayon, with deterministic output.
 - Text and JSON reporters, source snippets, and exit codes.
 - All 44 CodeNarc `basic` rules plus `UnnecessarySemicolon`.

@@ -10,6 +10,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+roxmltree.workspace = true
 groovylint-core = { path = "../groovylint-core" }
 serde.workspace = true
 

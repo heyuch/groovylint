@@ -369,6 +369,49 @@ pub enum Severity {
     Warn,
 }
 
+/// How much of the project graph a rule needs.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RuleScope {
+    /// The rule is decided from the declaration itself.
+    Local,
+    /// The rule is decided from a declaration's dependency edges, which changed
+    /// files carry.
+    #[default]
+    Edge,
+    /// The rule quantifies over the whole graph (cycles, module composition);
+    /// it cannot run on a changed-files subset.
+    Global,
+}
+
+impl RuleScope {
+    /// Parses the spelling used by the configuration.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "local" => Some(Self::Local),
+            "edge" => Some(Self::Edge),
+            "global" => Some(Self::Global),
+            _ => None,
+        }
+    }
+
+    /// Returns the configuration spelling.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Edge => "edge",
+            Self::Global => "global",
+        }
+    }
+
+    /// Returns whether the rule can run on a changed-files universe.
+    #[must_use]
+    pub const fn runs_on_changed_files(self) -> bool {
+        !matches!(self, Self::Global)
+    }
+}
+
 /// One architecture rule block.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Rule {
@@ -379,6 +422,30 @@ pub struct Rule {
     pub severity: Severity,
     pub on: SourceSet,
     pub except: Vec<String>,
+    /// How much of the project graph the rule needs.
+    pub scope: RuleScope,
+}
+
+impl ArchConfig {
+    /// Returns whether the configuration contains checks that need the complete
+    /// project graph.
+    ///
+    /// Structure groups assign modules to roles and quantify over every module,
+    /// so a changed-files subset cannot answer them; a changed run must either
+    /// build the full symbol universe or skip them.
+    #[must_use]
+    pub fn needs_full_graph(&self) -> bool {
+        !self.structures.is_empty()
+    }
+
+    /// Returns the number of rules that cannot run on a changed-files subset.
+    #[must_use]
+    pub fn global_rule_count(&self) -> usize {
+        self.rules
+            .iter()
+            .filter(|rule| !rule.scope.runs_on_changed_files())
+            .count()
+    }
 }
 
 /// Project-level configuration.

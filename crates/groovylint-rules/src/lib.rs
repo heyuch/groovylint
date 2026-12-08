@@ -14,5 +14,5 @@ pub use engine::{Engine, FileAnalysis};
 pub use registry::{RuleDescriptor, RuleInstanceImpl, RuleRegistry};
 pub use rule::{
     AstRule, Category, DiagnosticSink, FileContext, FileRule, NodeKind, NodeMask, NodeRef, Rule,
-    RuleMeta, RuleProperties, TokenRule,
+    RuleEntry, RuleMeta, RuleProperties, TokenRule,
 };

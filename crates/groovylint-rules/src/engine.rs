@@ -1,13 +1,16 @@
 //! Rule execution engine.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use groovylint_core::{Diagnostic, Severity, SourceFile};
-use groovylint_semantics::{FactCollector, FactPlan, FileFacts};
+use groovylint_semantics::{FactCollector, FactPlan, FileFacts, ProjectIndex, ProjectIndexNeeds};
 use groovylint_syntax::parser::ParseOutput;
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, RuleRegistry};
-use crate::rule::{AstRule, DiagnosticSink, FileContext, FileRule, RuleProperties, TokenRule};
+use crate::rule::{
+    AstRule, DiagnosticSink, FileContext, FileRule, RuleEntry, RuleProperties, TokenRule,
+};
 use crate::traverse::{self, AstVisitor};
 
 /// A rule selected for execution with its effective severity.
@@ -26,6 +29,8 @@ struct ConfiguredRule {
 pub struct Engine {
     rules: Vec<ConfiguredRule>,
     unsupported: Vec<String>,
+    project: Arc<ProjectIndex>,
+    project_needs: ProjectIndexNeeds,
 }
 
 /// Diagnostics plus optional file facts from one analysis pass.
@@ -46,50 +51,100 @@ impl Engine {
         Self::from_codenarc_entries(registry, &entries)
     }
 
+    /// Builds an engine from a rule selection.
+    ///
+    /// Unknown ids are recorded in [`Engine::unsupported`] instead of failing the
+    /// run; disabled entries are skipped entirely.
+    #[must_use]
+    pub fn from_entries(registry: &RuleRegistry, entries: &[RuleEntry]) -> Self {
+        let mut rules = Vec::new();
+        let mut unsupported = Vec::new();
+        let mut project_needs = ProjectIndexNeeds::EMPTY;
+        let mut seen = BTreeSet::new();
+
+        for entry in entries {
+            if !entry.enabled {
+                continue;
+            }
+            let Some(descriptor) = registry.find(&entry.id) else {
+                unsupported.push(entry.id.clone());
+                continue;
+            };
+            if !seen.insert(descriptor.meta.name) {
+                continue;
+            }
+            project_needs = project_needs.union((descriptor.factory)().project_index());
+            rules.push(ConfiguredRule {
+                descriptor: *descriptor,
+                severity: entry.severity.unwrap_or(descriptor.meta.default_severity),
+                properties: entry.properties.clone(),
+            });
+        }
+
+        Self {
+            rules,
+            unsupported,
+            project: Arc::new(ProjectIndex::default()),
+            project_needs,
+        }
+    }
+
     /// Builds an engine from `CodeNarc` class names with configured properties.
     #[must_use]
     pub fn from_codenarc_entries(
         registry: &RuleRegistry,
         entries: &[(String, RuleProperties)],
     ) -> Self {
-        let mut rules = Vec::new();
-        let mut unsupported = Vec::new();
-        let mut seen = BTreeSet::new();
-
-        for (class_name, properties) in entries {
-            if !seen.insert(class_name.clone()) {
-                continue;
-            }
-            if let Some(descriptor) = registry.find_codenarc_class(class_name) {
-                rules.push(ConfiguredRule {
-                    descriptor: *descriptor,
-                    severity: descriptor.meta.default_severity,
-                    properties: properties.clone(),
-                });
-            } else {
-                unsupported.push(class_name.clone());
-            }
-        }
-
-        Self { rules, unsupported }
+        let entries: Vec<RuleEntry> = entries
+            .iter()
+            .map(|(class_name, properties)| RuleEntry {
+                id: class_name.clone(),
+                enabled: true,
+                severity: None,
+                properties: properties.clone(),
+            })
+            .collect();
+        Self::from_entries(registry, &entries)
     }
 
     /// Builds an engine containing every built-in rule.
     #[must_use]
     pub fn recommended(registry: &RuleRegistry) -> Self {
+        let mut project_needs = ProjectIndexNeeds::EMPTY;
         let rules = registry
             .descriptors()
             .iter()
-            .map(|descriptor| ConfiguredRule {
-                descriptor: *descriptor,
-                severity: descriptor.meta.default_severity,
-                properties: RuleProperties::new(),
+            .map(|descriptor| {
+                project_needs = project_needs.union((descriptor.factory)().project_index());
+                ConfiguredRule {
+                    descriptor: *descriptor,
+                    severity: descriptor.meta.default_severity,
+                    properties: RuleProperties::new(),
+                }
             })
             .collect();
         Self {
             rules,
             unsupported: Vec::new(),
+            project: Arc::new(ProjectIndex::default()),
+            project_needs,
         }
+    }
+
+    /// Attaches the project-wide indexes this engine's rules asked for.
+    ///
+    /// The caller builds them once per run; an engine without an index still runs,
+    /// and index-dependent rules simply see nothing.
+    #[must_use]
+    pub fn with_project_index(mut self, index: Arc<ProjectIndex>) -> Self {
+        self.project = index;
+        self
+    }
+
+    /// Returns the project indexes the configured rules need.
+    #[must_use]
+    pub fn project_needs(&self) -> ProjectIndexNeeds {
+        self.project_needs
     }
 
     /// Returns `CodeNarc` rules that are not implemented yet.
@@ -110,6 +165,8 @@ impl Engine {
         Self {
             rules: Vec::new(),
             unsupported: Vec::new(),
+            project: Arc::new(ProjectIndex::default()),
+            project_needs: ProjectIndexNeeds::EMPTY,
         }
     }
 
@@ -183,6 +240,7 @@ impl Engine {
             script: &parsed.script,
             tokens: &parsed.tokens,
             facts: None,
+            project: self.project.as_ref(),
         };
 
         for active in &mut token_rules {
@@ -206,6 +264,7 @@ impl Engine {
             script: &parsed.script,
             tokens: &parsed.tokens,
             facts: collected_facts.as_ref(),
+            project: self.project.as_ref(),
         };
         for active in &mut file_rules {
             let mut sink = DiagnosticSink::new(active.name, active.severity, &mut diagnostics);

@@ -67,7 +67,13 @@ gradlePlugin {
 
 mavenPublishing {
     publishToMavenCentral(automaticRelease = true)
-    signAllPublications()
+    // Signing is for published releases. Local validation (`publishToMavenLocal`)
+    // runs without a PGP key, and declaring signature artifacts it cannot produce
+    // makes that publish fail, so signing is enabled only when a key is supplied
+    // (CI passes ORG_GRADLE_PROJECT_signingInMemoryKey).
+    if (providers.gradleProperty("signingInMemoryKey").isPresent) {
+        signAllPublications()
+    }
     coordinates(group.toString(), "groovylint-gradle-plugin", version.toString())
 
     pom {

@@ -1,6 +1,6 @@
 use groovylint_arch::{
-    ClassKind, ClassPredicate, ClassTarget, Constraint, Count, FieldPredicate, Severity, SourceSet,
-    Target, TargetRef, TargetType, parse,
+    ClassKind, ClassPredicate, ClassTarget, Constraint, Count, FieldPredicate, RuleScope, Severity,
+    SourceSet, Target, TargetRef, TargetType, parse,
 };
 
 const CONFIG: &str = r#"
@@ -399,4 +399,39 @@ depends = []
         config.structures[0].roles[0].depends[0],
         groovylint_arch::RoleRef::Self_(_)
     ));
+}
+
+#[test]
+fn infers_rule_scope_and_honours_an_override() {
+    let config = parse(
+        r#"
+version = 1
+[targets]
+m = { type = "module", path = "**" }
+d = { type = "module", name = "*-domain" }
+c = { type = "class", in = "d" }
+
+[[rule]]
+id = "acyclic"
+target = "m"
+must = { acyclic = true }
+
+[[rule]]
+id = "edge"
+target = "d"
+must = { notDependOn = [] }
+
+[[rule]]
+id = "local"
+target = "c"
+scope = "local"
+must = { exist = true }
+"#,
+    )
+    .expect("scope parse");
+    assert_eq!(config.rules[0].scope, RuleScope::Global);
+    assert_eq!(config.rules[1].scope, RuleScope::Edge);
+    assert_eq!(config.rules[2].scope, RuleScope::Local);
+    assert_eq!(config.global_rule_count(), 1);
+    assert!(!config.needs_full_graph());
 }

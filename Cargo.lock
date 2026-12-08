@@ -358,6 +358,7 @@ dependencies = [
  "groovylint-arch",
  "groovylint-config",
  "groovylint-core",
+ "groovylint-resources",
  "groovylint-rules",
  "groovylint-semantics",
  "groovylint-syntax",
@@ -396,7 +397,14 @@ dependencies = [
 name = "groovylint-config"
 version = "0.1.0"
 dependencies = [
+ "groovylint-arch",
+ "groovylint-core",
+ "groovylint-resources",
+ "groovylint-rules",
+ "groovylint-semantics",
  "roxmltree",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]
@@ -404,6 +412,14 @@ name = "groovylint-core"
 version = "0.1.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "groovylint-resources"
+version = "0.1.0"
+dependencies = [
+ "groovylint-core",
+ "groovylint-syntax",
 ]
 
 [[package]]
@@ -431,6 +447,7 @@ name = "groovylint-syntax"
 version = "0.1.0"
 dependencies = [
  "groovylint-core",
+ "roxmltree",
  "serde",
 ]
 

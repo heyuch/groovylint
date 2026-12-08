@@ -14,6 +14,10 @@ plugins {
 }
 
 groovylint {
+    // Optional. "check" (default) runs lint rules only; "analyze" also runs
+    // [architecture], [nullcheck] and project rules from the same configuration.
+    command.set("analyze")
+
     // Optional. Defaults to groovylint's vendored CodeNarc basic ruleset.
     configFile.set(layout.projectDirectory.file("config/codenarc/codenarc.xml"))
 
@@ -26,6 +30,13 @@ groovylint {
     // Nullcheck is opt-in. conservative reports definite null only.
     nullcheckMode.set("conservative") // inferred or strict
     nullcheckContracts.set(layout.projectDirectory.file("config/nullness-contracts.toml"))
+
+    // Optional XML resources (Liquibase changelogs) to report on; the analyzer
+    // still reads every changelog under the project for cross-file checks.
+    resources.from(fileTree("config/db-scripts") { include "**/*.xml" })
+
+    // Optional debt baseline: accepted findings no longer fail the task.
+    baseline.set(layout.projectDirectory.file("config/groovylint-baseline.jsonl"))
 }
 ```
 
@@ -65,8 +76,32 @@ groovylint {
   `--changed-commits <a,b>`. See
   [Changed files only](../docs/CHANGED-FILES.md).
 
+### One run for the whole build
+
+`groovylint` on the root project runs the analyzer **once** over the whole build
+instead of fanning out to every module. The analyzer is project-level: one
+process, one discovery pass, one project index. Per-module tasks stay available
+for targeted runs.
+
+```bash
+./gradlew groovylint                      # one run, all changed files
+./gradlew :customer:customer-application:groovylintMain   # targeted
+```
+
+The aggregate takes its file set from the build script:
+
+```groovy
+groovylint {
+    // one of the three; three-point diff, two-point diff or explicit commits
+    changedBaseline.set("origin/develop")
+    // changedSince.set("HEAD^1")
+    // changedCommits.set("abc123,def456")
+}
+```
+
 Tasks:
 
+- `groovylint` — one analyzer invocation for the whole build (root project).
 - `groovylintMain` — lint the `main` source set.
 - `groovylintTest` — lint the `test` source set.
 - `groovylintNullcheckMain` — run annotation-free/annotated nullness analysis on

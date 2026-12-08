@@ -15,6 +15,9 @@
 pub mod cfg;
 pub mod containers;
 pub mod facts;
+pub mod paths;
+pub mod project;
+pub mod visibility;
 
 pub use containers::ContainerIndex;
 pub use facts::{
@@ -22,3 +25,9 @@ pub use facts::{
     FileSymbols, ImportFact, InitializerArg, InitializerFact, LocalFact, MethodFact, MethodId,
     ReferenceFact, ReferenceKind, collect, module_for,
 };
+pub use paths::PathIndex;
+pub use project::{
+    EnumConstant, EnumIndex, I18nIndex, I18nSink, ProjectIndex, ProjectIndexNeeds, TypeEntry,
+    TypeIndex, TypeMethod, resolve_type, strip_generics, type_matches,
+};
+pub use visibility::{EnumVisibility, VisibilityAllow, pattern_matches};

@@ -76,13 +76,31 @@ class Example {
 #[test]
 fn all_in_scope_codenarc_classes_are_registered() {
     let registry = RuleRegistry::builtin();
-    assert_eq!(registry.descriptors().len(), 384);
-    let unique: BTreeSet<_> = registry
+    let codenarc: Vec<_> = registry
         .descriptors()
+        .iter()
+        .filter(|descriptor| descriptor.meta.codenarc_class.starts_with("org.codenarc."))
+        .collect();
+    assert_eq!(codenarc.len(), 384);
+    let unique: BTreeSet<_> = codenarc
         .iter()
         .map(|descriptor| descriptor.meta.codenarc_class)
         .collect();
     assert_eq!(unique.len(), 384);
+}
+
+#[test]
+fn project_rules_are_registered_next_to_the_codenarc_rules() {
+    let registry = RuleRegistry::builtin();
+    let project: BTreeSet<_> = registry
+        .descriptors()
+        .iter()
+        .map(|descriptor| descriptor.meta.name)
+        .filter(|name| matches!(*name, "EnumLiteral" | "I18nText"))
+        .collect();
+    assert_eq!(project.len(), 2);
+    assert!(registry.find("groovylint.rule.EnumLiteralRule").is_some());
+    assert!(registry.find("EnumLiteral").is_some());
 }
 
 #[test]
@@ -341,4 +359,36 @@ class Example {
         names(&diagnostics),
         BTreeSet::from(["InconsistentPropertySynchronization"])
     );
+}
+
+#[test]
+fn unused_variable_ignores_try_with_resources_headers() {
+    let source = r#"
+class Example {
+    void run() {
+        try (MockedStatic<AuthUtils> ignored = Mockito.mockStatic(AuthUtils)) {
+            println 'x'
+        }
+        def unused = 1
+    }
+}
+"#;
+    let diagnostics = lint(source, &["org.codenarc.rule.unused.UnusedVariableRule"]);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(diagnostics[0].message.contains("unused"));
+}
+
+#[test]
+fn no_java_util_date_checks_construction_not_declarations() {
+    let source = r#"
+class Example {
+    Date createdAt
+    void run(java.util.Date parameter) {
+        Date local = new Date()
+    }
+}
+"#;
+    let diagnostics = lint(source, &["org.codenarc.rule.convention.NoJavaUtilDateRule"]);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(diagnostics[0].message.contains("java.util.Date"));
 }

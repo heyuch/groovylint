@@ -14,8 +14,8 @@ use crate::model::{
     AnnotationArgument, ArchConfig, ClassKind, ClassPredicate, ClassTarget, ConstantSpec,
     Constraint, Count, FieldPredicate, MemberKind, MemberPredicate, MethodPredicate, MethodTarget,
     Modifier, ModulePredicate, ModuleTarget, Must, PackagePredicate, PackageTarget, ParamPredicate,
-    PatternList, ProjectConfig, RoleRef, Rule, Severity, SourceSet, StructureGroup, StructureRole,
-    Target, TargetRef, TargetType, TypeValue, Visibility,
+    PatternList, ProjectConfig, RoleRef, Rule, RuleScope, Severity, SourceSet, StructureGroup,
+    StructureRole, Target, TargetRef, TargetType, TypeValue, Visibility,
 };
 
 /// Parse an architecture configuration from TOML.
@@ -439,6 +439,19 @@ fn parse_rule(value: &Value, path: &str, default_severity: Severity) -> Result<R
         .map(|value| parse_strings(value, &format!("{path}.except")))
         .transpose()?
         .unwrap_or_default();
+    let scope = reader
+        .take("scope")
+        .map(|value| {
+            let text = as_string(value, &format!("{path}.scope"))?;
+            RuleScope::parse(&text).ok_or_else(|| {
+                ParseError::new(
+                    format!("{path}.scope"),
+                    "scope must be local, edge or global",
+                )
+            })
+        })
+        .transpose()?
+        .unwrap_or_else(|| inferred_scope(&must));
     reader.finish()?;
     Ok(Rule {
         id,
@@ -448,7 +461,25 @@ fn parse_rule(value: &Value, path: &str, default_severity: Severity) -> Result<R
         severity,
         on,
         except,
+        scope,
     })
+}
+
+/// Infers the reach a rule needs from its constraints.
+///
+/// `acyclic`, `children` and `counts` quantify over the whole module graph, so a
+/// rule that uses them cannot run on a changed-files subset. Everything else is
+/// decided from one declaration or its own edges.
+fn inferred_scope(must: &Must) -> RuleScope {
+    for constraint in &must.constraints {
+        if matches!(
+            constraint,
+            Constraint::Acyclic(_) | Constraint::Children(_) | Constraint::Counts(_)
+        ) {
+            return RuleScope::Global;
+        }
+    }
+    RuleScope::Edge
 }
 
 fn parse_must(value: Value, path: &str) -> Result<Must> {

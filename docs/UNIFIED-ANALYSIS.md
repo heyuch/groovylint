@@ -354,10 +354,14 @@ new rule cannot accidentally run in a mode where its inputs are incomplete.
 
 ### 9.6 Current status and implementation order
 
-The first foundation is implemented: changed architecture runs a full symbol
-pass (`FileSymbols`) and collects references only for selected files, then builds
-`Project::from_parts`. Reports are filtered to the selected files, and baseline
-stale accounting is scoped to those files.
+Changed architecture runs a **selective universe**: the changed files plus the
+files they reference one hop out (imports resolved through a path-only source
+index; wildcard imports expand to the imported package's directory). Only the
+selected files contribute reference edges, so `Project::from_parts` receives a
+partial graph. Rules that need the whole graph (`acyclic`, `children`, `counts`,
+structure groups) are declared `scope = "global"` and skipped in changed mode with
+a note; a configuration with structure groups still falls back to the full symbol
+universe, because structure roles are assigned across all modules.
 
 A fact cache is now available with `--cache-dir`. A cold run writes
 `facts-v3.json`; a later changed run parses only selected files and reuses cached

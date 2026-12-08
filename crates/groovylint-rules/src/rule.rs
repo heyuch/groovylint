@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use groovylint_core::{Diagnostic, Severity, SourceFile, Span};
-use groovylint_semantics::{FactPlan, FileFacts};
+use groovylint_semantics::{FactPlan, FileFacts, ProjectIndex, ProjectIndexNeeds};
 use groovylint_syntax::ast::{
     ClassDecl, Expr, FieldDecl, InitializerDecl, MethodDecl, Script, Stmt,
 };
@@ -12,6 +12,38 @@ use groovylint_syntax::token::Token;
 /// Rule configuration properties, currently represented as strings for
 /// compatibility with `CodeNarc` XML properties.
 pub type RuleProperties = BTreeMap<String, String>;
+
+/// One configured rule: its id, whether it is enabled, its severity override and
+/// its properties.
+///
+/// The id may be the canonical rule name (`EnumLiteral`) or a `CodeNarc` class
+/// name (`org.codenarc.rule.basic.EmptyIfStatementRule`); the registry resolves
+/// both.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RuleEntry {
+    /// Canonical name or `CodeNarc` class name.
+    pub id: String,
+    /// Whether the rule runs. A disabled entry still occupies its place in the
+    /// configuration but produces no findings.
+    pub enabled: bool,
+    /// Overrides the registry default severity.
+    pub severity: Option<Severity>,
+    /// Rule properties.
+    pub properties: RuleProperties,
+}
+
+impl RuleEntry {
+    /// Creates an enabled entry with the rule's default severity.
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            enabled: true,
+            severity: None,
+            properties: RuleProperties::new(),
+        }
+    }
+}
 
 /// Broad rule categories.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -60,6 +92,8 @@ pub enum Category {
     Concurrency,
     /// Size rules.
     Size,
+    /// Rules that need the project-wide declaration index.
+    Project,
 }
 
 impl Category {
@@ -89,6 +123,7 @@ impl Category {
             Self::Exceptions => "exceptions",
             Self::Concurrency => "concurrency",
             Self::Size => "size",
+            Self::Project => "project",
         }
     }
 }
@@ -145,6 +180,15 @@ pub trait Rule: Send {
     fn facts(&self) -> Option<FactPlan> {
         None
     }
+
+    /// Declares the project-wide indexes this rule needs.
+    ///
+    /// The engine unions the declarations of the configured rules and the caller
+    /// builds the requested indexes once per run. Rules read them through
+    /// [`FileContext::project`].
+    fn project_index(&self) -> ProjectIndexNeeds {
+        ProjectIndexNeeds::EMPTY
+    }
 }
 
 /// A rule that consumes the token stream.
@@ -194,6 +238,11 @@ pub struct FileContext<'a> {
     pub tokens: &'a [Token],
     /// Optional semantic facts requested by the active rules.
     pub facts: Option<&'a FileFacts>,
+    /// Project-wide declaration indexes requested by the active rules.
+    ///
+    /// Empty when no configured rule asked for one; rules must then either fall
+    /// back to the current file or stay silent.
+    pub project: &'a ProjectIndex,
 }
 
 /// A diagnostic emitter bound to one rule and severity.

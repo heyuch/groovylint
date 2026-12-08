@@ -10,7 +10,16 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+groovylint-arch = { path = "../groovylint-arch" }
+groovylint-core = { path = "../groovylint-core" }
+groovylint-resources = { path = "../groovylint-resources" }
+groovylint-rules = { path = "../groovylint-rules" }
+groovylint-semantics = { path = "../groovylint-semantics" }
 roxmltree.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

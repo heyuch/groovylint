@@ -795,11 +795,26 @@ impl UnusedVariableRule {
         used: &BTreeSet<String>,
         sink: &mut DiagnosticSink<'_>,
     ) {
+        let mut headers = Vec::new();
+        traverse::walk_block(
+            body,
+            &mut HeaderCollector {
+                headers: &mut headers,
+            },
+        );
         let mut declarations = Vec::new();
         let mut collector = DeclarationCollector {
             declarations: &mut declarations,
         };
         traverse::walk_block(body, &mut collector);
+        // A try-with-resources header is not a variable the author can reference:
+        // the parser folds the resources into the try body as leading statements.
+        // CodeNarc never sees them as declarations, so neither does this rule.
+        declarations.retain(|(_, span)| {
+            !headers
+                .iter()
+                .any(|(start, end)| *start < span.start && span.start < *end)
+        });
         self.check_declarations(declarations, used, sink);
     }
 
@@ -890,6 +905,22 @@ fn wildcard_matches(pattern: &str, name: &str) -> bool {
 }
 
 /// Collects local variable declarations.
+/// Collects the `(try start, body start)` ranges of try-with-resources headers.
+struct HeaderCollector<'a> {
+    headers: &'a mut Vec<(usize, usize)>,
+}
+
+impl AstVisitor for HeaderCollector<'_> {
+    fn enter(&mut self, node: NodeRef<'_>) {
+        if let NodeRef::Stmt(Stmt::Try(try_stmt)) = node {
+            self.headers
+                .push((try_stmt.span.start, try_stmt.body.span.start));
+        }
+    }
+
+    fn exit(&mut self, _node: NodeRef<'_>) {}
+}
+
 struct DeclarationCollector<'a> {
     declarations: &'a mut Vec<(String, groovylint_core::Span)>,
 }

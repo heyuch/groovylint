@@ -30,7 +30,7 @@ mod project;
 mod structure;
 
 pub use error::{ParseError, Result};
-pub use eval::{ArchFinding, check};
+pub use eval::{ArchFinding, ArchReport, RunMode, check, check_in};
 // Facts are shared infrastructure; re-exported here so callers keep one import
 // path for "everything the architecture engine produces and consumes".
 pub use groovylint_semantics::facts;
@@ -43,8 +43,8 @@ pub use model::{
     AnnotationArgument, ArchConfig, ClassKind, ClassPredicate, ClassTarget, ConstantSpec,
     Constraint, Count, FieldPredicate, MemberKind, MemberPredicate, MethodPredicate, MethodTarget,
     ModulePredicate, ModuleTarget, Must, PackagePredicate, PackageTarget, ParamPredicate,
-    PatternList, ProjectConfig, RoleRef, Rule, Severity, SourceSet, StructureGroup, StructureRole,
-    Target, TargetRef, TargetType, TypeValue, Visibility,
+    PatternList, ProjectConfig, RoleRef, Rule, RuleScope, Severity, SourceSet, StructureGroup,
+    StructureRole, Target, TargetRef, TargetType, TypeValue, Visibility,
 };
 pub use parse::parse;
 pub use plan::fact_plan;

@@ -5,6 +5,118 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Unified configuration: `groovylint.toml` selects rules (with per-rule severity
+  and properties), project-wide rule settings, architecture and nullness in one
+  file; `analyze --config` drives every enabled analyzer. CodeNarc XML rulesets
+  are imported into the same model instead of driving a second execution path,
+  and a standalone `architecture.toml` is still accepted by `arch` and
+  `analyze --arch-config`. See [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
+- Project-wide rules `EnumLiteral` and `I18nText`, backed by a once-per-run
+  declaration index that is built before the lint pass (files that cannot
+  declare an enum or an `@I18nText` contract are skipped by a text filter). The
+  index extent is printed as `project index: ...` so "0 findings" stays
+  interpretable. See [`docs/PROJECT-RULES.md`](docs/PROJECT-RULES.md).
+- `EnumLiteral` reports string literals compared through `==`, `!=`, `case`,
+  `equals`/`equalsIgnoreCase` and `in [...]` when the project declares a
+  code-shaped enum constant of that name. Enum visibility is configured through
+  `[project.enums.visibility]`: `public_modules`, `shared_module_suffixes`
+  (business shared models / clients) and explicit `allow` relationships, on top
+  of same-module, same-package and import visibility.
+- `I18nText` enforces the `@I18nText` contract: a parameter annotated
+  `@I18nText` rejects raw text, a method annotated `@I18nText` produces it, and
+  `strict = true` also reports calls that are not known producers. Local
+  variables are tracked in source order and raw parameter defaults are reported.
+- `RuleEntry` rule selection with severity overrides and canonical-name or
+  CodeNarc-class ids; `RuleRegistry::find` resolves both.
+- Test fixtures `fixtures/project-rules/` and end-to-end coverage for the
+  unified configuration, strict mode, changed-files indexing and XML import
+  compatibility.
+- `[rules] include = ["..."]` merges other rule sets (native TOML or CodeNarc
+  XML) into one selection, resolved relative to the including file with cycle
+  detection; local entries win. Contract paths in `[nullcheck]` are resolved
+  relative to the configuration file.
+- `--project-root` on `check`, `arch`, `analyze` and `nullcheck`, so a
+  per-module Gradle task computes module ids and the project-wide index from the
+  build root instead of the module's source roots.
+- The Gradle plugin passes `--project-root` and keys its extracted native binary
+  by the binary's size/CRC, so rebuilding the same plugin version re-extracts
+  instead of reusing a stale executable.
+
+### Added
+
+- `MissingOverrideAnnotation` resolves supertypes declared in other files through
+  a new project type index (`ProjectIndexNeeds::TYPES`). The index is built lazily
+  from the selected files and their ancestors, so a changed-files run stays fast;
+  it matches `CodeNarc`'s default-argument signature semantics (every variant must
+  match), reports all matching supertypes, skips private parents and handles
+  anonymous classes and `Object` methods. All 12 upstream fixtures pass, and the
+  14 changed-file violations on the reference corpus now match `CodeNarc`.
+- Liquibase changelog checks: an XML fact layer (`groovylint-syntax::xml`) and the
+  `groovylint-resources` crate implement the `[liquibase]` policy — forbidden
+  change shapes, `<rollback>` skipping, `static-checks-disable-next` suppression,
+  include/includeAll tracking, orphan changelogs and "one table lives in one
+  changelog". `--resource` selects the files to report on; every changelog under
+  the project is read as context, so a changed file is still compared with the
+  rest of its module.
+- The Gradle plugin accepts `resources` and passes each file as `--resource`; the
+  aggregate task takes branch-added, staged and untracked changelogs from git.
+- The root `groovylint` task now runs the analyzer **once** for the whole build
+  instead of depending on every module task, and accepts `changedBaseline` /
+  `changedSince` / `changedCommits`. On the reference monorepo the aggregate went
+  from ~15 s (per-module tasks sharing an index) to ~6 s, with one process and one
+  discovery pass. Per-module `groovylint<SourceSet>` tasks remain for targeted
+  runs.
+- `groovylint index` is incremental: a stamp sidecar records the newest source
+  mtime, so an unchanged tree skips the scan (and a touched source rebuilds it).
+  A `check`/`analyze` run with `--project-index` also skips the project-wide
+  discovery the enum/`@I18nText` pass would need.
+- `groovylint index --project-root <dir> --output <file>` writes the project-wide
+  enum/`@I18nText` index once, and `--project-index <file>` reuses it. The Gradle
+  plugin registers one root `groovylintIndex` task and every module task loads
+  its output, so an 11-module changed build builds the index once instead of 11
+  times.
+- Architecture rules can declare `scope = "local" | "edge" | "global"`; the
+  scope is inferred from `acyclic`/`children`/`counts` when omitted. Findings are
+  filtered by the rule's source set, so `main` rules no longer fire on test
+  sources (the ArchUnit `DO_NOT_INCLUDE_TESTS` behavior).
+- The Gradle plugin exposes `command.set("analyze")` (default `check`) so a module
+  task can run rules, architecture and nullness from one configuration, and
+  `projectIndex` to reuse an index.
+- `[analysis] fail_on` and `--fail-on info|warning|error`: raise the severity a
+  finding needs to fail the run, so a project can enforce one rule (for example
+  `CompileStatic` as an error) while new advisory rules stay report-only.
+- The Gradle plugin accepts a `baseline` file and passes it to the analyzer, so
+  a branch can adopt a new blocking rule without rewriting existing code first.
+- Selective architecture universe for changed-files runs: a path-only source
+  index (`PathIndex`) turns imports into source files, wildcard imports expand to
+  their package directory, and only one hop out is followed. A 49-file branch now
+  parses ~1,000 referenced files instead of the whole project (25k), and
+  `analyze` on the branch dropped from ~20 s to ~1.4 s.
+- Architecture rule scopes: `local`, `edge` (default) and `global`, inferred from
+  `acyclic`/`children`/`counts` when omitted. Global rules and structure groups
+  are skipped in changed mode with a note; a configuration with structure groups
+  keeps the full universe.
+- Unchanged files now contribute declaration symbols only (no reference edges),
+  and facts-only files are collected without running lint rules; a
+  change to `crates/groovylint-cli/src/lib.rs` explains why the cache stays
+  correct (only complete reference facts are stored).
+
+### Fixed
+
+- `NoJavaUtilDate` now matches CodeNarc's scope: `new Date(...)`/`new
+  java.util.Date(...)` and `Date.parse`/`Date.UTC` only. A declared field,
+  parameter or local of type `Date` is no longer reported (CodeNarc does not
+  report it), and the message is CodeNarc's.
+- `UnusedVariable` no longer reports try-with-resources header variables: the
+  parser folds resources into the try body, but CodeNarc never sees them as
+  declarations.
+- Nullness no longer reports `UnboxingNull` for a non-primitive cast such as
+  `x as List<String>`; only casts to primitive types unbox.
+
 ## [0.1.0] - 2026-12-02
 
 ### Changed

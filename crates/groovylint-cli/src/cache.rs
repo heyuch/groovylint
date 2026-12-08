@@ -73,8 +73,17 @@ impl FactCache {
     #[must_use]
     pub fn load(&self) -> CachedFacts {
         let path = self.path();
-        let Ok(text) = fs::read_to_string(&path) else {
-            return CachedFacts::default();
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) => {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!(
+                        "warning: failed to read fact cache {}: {error}",
+                        path.display()
+                    );
+                }
+                return CachedFacts::default();
+            }
         };
         let Ok(file) = serde_json::from_str::<CacheFile>(&text) else {
             eprintln!("warning: ignoring corrupt fact cache {}", path.display());

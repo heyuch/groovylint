@@ -94,7 +94,7 @@ fixtures were repaired in the harvester to use a representative real type.
 | Phase | Status | Summary |
 | --- | --- | --- |
 | 1. Trivia / formatting | partial | brace spacing, `SpaceAroundOperator`, `TrailingComma`, blank-line/import checks largely done; `Indentation`, comment-delimiter and some blank-line rules remain |
-| 2. Semantic type index | partial | `MissingOverrideAnnotation` now uses a file-level inheritance/method index; `ImplementationAsType` fixtures are placeholder-only |
+| 2. Semantic type index | partial | `MissingOverrideAnnotation` now uses the project type index (with the file as fallback); `ImplementationAsType` fixtures are placeholder-only |
 | 3. Scope / binding | complete | unused variable/import/parameter/private-member rules now use scope-aware analysis |
 | 4. Control / dataflow | partial | unnecessary if/object references/comparison/safe-navigation/catch improved; null-check, ternary and several flow-sensitive rules remain |
 | 5. Parser / AST completeness | partial | only 12 parse failures remain; AST gaps around GString interpolation, annotation/named arguments and some parent context remain |

@@ -1,6 +1,6 @@
 # groovylint Roadmap
 
-Status: proposal, 2026-11-25.
+Status: living document, last updated 2026-12-08.
 
 This roadmap orders the work after the current CodeNarc rule-expansion phase. It
 is deliberately opinionated about what to build first, what to defer, and what
@@ -51,8 +51,9 @@ The current registry contains:
 
 | Item | Count |
 |---|---:|
-| Registered entries | 384 |
-| Unique registered rule classes | 384 |
+| Registered entries | 386 |
+| Unique registered CodeNarc rule classes | 384 |
+| Project rules (non-CodeNarc) | 2 |
 | CodeNarc 4.0.0 classes not registered | 22 |
 | Grails classes removed (unsupported) | 12 |
 | Jenkins classes removed (unsupported) | 7 |
@@ -367,6 +368,134 @@ Exit criteria:
 - [x] `baseline verify` rejects any committed baseline growth.
 - [ ] A benchmark shows a measurable reduction in wall time and parse count.
 
+### M4.2 — Unified configuration for every analyzer (in progress)
+
+**Status: phase A+B implemented.** `groovylint.toml` selects rules (with
+per-rule severity and properties), project-wide rule settings, architecture and
+nullness in one file; CodeNarc XML rulesets are imported into the same model and
+a standalone `architecture.toml` is still accepted. `check`, `arch` and
+`analyze` resolve their analyzers from flags plus the configuration. Reference:
+[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
+
+Tasks:
+
+- [x] Add the resolved configuration model (`RuleSelection`, `ProjectSettings`,
+  `NullcheckSettings`, architecture, baseline) and the native TOML reader.
+- [x] Import CodeNarc XML rulesets into the same model instead of driving a
+  second execution path; keep a standalone `architecture.toml` readable.
+- [x] Support canonical rule ids and CodeNarc class ids, per-rule severity
+  overrides and `"off"`.
+- [x] Make `check`, `arch` and `analyze` resolve their analyzers from flags plus
+  the configuration, with ignored sections reported as notes.
+- [ ] Make `nullcheck` read `[nullcheck]`; today only `analyze` consumes it.
+- [x] Add `[rules] include` for merging native and XML rule sets, resolved
+  relative to the including file with cycle detection and local-wins precedence.
+- [x] Add `--project-root`, so a per-module Gradle task computes module ids and
+  the project-wide index from the build root.
+- [ ] Add configuration discovery: load `groovylint.toml` from the project root
+  when `--config` is omitted, plus `extends` overlays.
+- [ ] Deprecate `--rules` / `--arch-config` and the XML import with a warning
+  (phase C), then document the migration path.
+- [ ] Validate configured rule ids against the registry as errors in a CI mode;
+  unknown ids are warnings while interactively.
+- [ ] Cover the missing `analyze --config` combinations: rules + architecture +
+  nullness in one run, and a baseline written from that run.
+
+Exit criteria:
+
+- One `groovylint.toml` drives every analyzer in a single `analyze` run.
+- Legacy flags and XML rulesets produce identical output to their config
+  equivalents.
+- `check` on a configuration without `[rules]` fails with a message that names
+  the file.
+- A deprecated flag or format prints one warning and keeps working.
+
+### M4.3 — Project-wide rule index (prototype implemented)
+
+**Status: prototype implemented.** A declaration index (enum constants,
+`@I18nText` producers and sinks) is built by a pre-pass before the lint pass and
+handed to per-file rules through `FileContext::project`; `EnumLiteral` and
+`I18nText` consume it. Reference: [`docs/PROJECT-RULES.md`](docs/PROJECT-RULES.md).
+
+Tasks:
+
+- [x] Build the index once, before the lint pass; skip files whose text cannot
+  contribute (`enum`, `I18nText`) and record the module of every scanned file.
+- [x] Keep project rules per-file: `Rule::project_index` declares the need, the
+  engine unions the declarations, and the caller builds only those indexes.
+- [x] Implement `EnumLiteral`: comparison shapes, code-shaped literals, and
+  `[project.enums.visibility]` (`public_modules`, `shared_module_suffixes`,
+  explicit `allow` relationships).
+- [x] Implement `I18nText`: producer/sink contract, linear local-variable
+  tracking, `strict` mode, raw parameter defaults.
+- [ ] Feed the pre-pass from the fact cache (`--cache-dir`): reuse cached
+  `FileSymbols` and parse only the files that declare a contract.
+- [ ] Derive enum visibility from the architecture role dependency graph
+  (`peer.shared`, `group:platform.shared`) instead of maintaining
+  `[project.enums.visibility]` by hand; keep the explicit block as an override.
+- [ ] `EnumLiteral`: index enum constructor values (`Y('Y')`), which needs the
+  parser to retain the constant arguments; add receiver typing once §7.5
+  tier 2 exists.
+- [ ] `I18nText`: resolve property-form producers (`messages.message`), check
+  producer bodies, and resolve overloads/varargs by receiver type.
+- [ ] Measure false positives on a real corpus before deciding whether either
+  rule belongs in the default ruleset.
+- [x] Selective architecture universe for changed-files runs: path index,
+  one-hop import closure, import-package expansion, and rule scopes
+  (`local`/`edge`/`global`) with a note when global rules are skipped.
+- [x] Reuse one project index across the Gradle per-module tasks: the plugin
+  registers `groovylintIndex` on the root project and every module task passes
+  `--project-index`, so the pre-pass runs once per build.
+- [ ] The enum/i18n index itself is still project-wide; restrict it to the
+  modules a run can see (same visibility rules as `[project.enums.visibility]`)
+  to cut the once-per-build cost on very large repositories.
+- [ ] Replace the 600 MB JSON fact cache with a compact format (or per-file
+  shards) and let the project-index pre-pass read cached symbols; a full
+  `facts-v7.json` for a 25k-file repository currently costs more to load than the
+  pre-pass it would save.
+- [x] Cross-file `MissingOverrideAnnotation`: the rule now uses the project type
+  index (`ProjectIndexNeeds::TYPES`, FQN → resolved supertypes + method
+  signatures). The index is built lazily from the selected files and their
+  ancestors, so a changed-files run parses a few hundred files instead of the
+  whole repository. It recovers the 14 violations CodeNarc reports per
+  changed-file run on the integration corpus, and all 12 `CodeNarc` fixtures for
+  the rule pass.
+
+Architecture rule coverage decisions (2026-12-08, from the saas-service
+integration):
+
+- Implemented as declarative rules (file-local, no target facts): API security
+  and scope annotations, legacy scope annotations, `*ClientImpl` / `*Application`
+  / `*ServiceImpl` placement, domain service components, domain `@Transactional`,
+  repository `query*` / `get*` / `load*` return shapes, domain/client enums
+  implementing `BaseEnum`, `*RepositoryImpl` as `@Repository`, plus the module
+  dependency rules.
+- `liquibase` changelog policy: **implemented** in `groovylint-resources`
+  (`[liquibase]` + `--resource`); the reference checker's per-module semantics are
+  preserved for the cross-file checks.
+- `resource` (unclosed resources): **not portable** — it needs a typed Groovy AST
+  and a classpath (`@WillClose`, `discharge` whitelists, two-pass dataflow); it
+  stays in the buildSrc checker.
+- `infrastructureImplementationClassesImplementADomainContract`: **not needed**.
+  The Groovy compiler already rejects an infrastructure class that does not
+  implement a domain interface it declares.
+- Deferred (need target facts, existential field predicates or annotation
+  provenance): `applicationUseCasesCalledFromHttpCheckPermissions`,
+  `adapterCallsApplicationThroughTransactionalMethods`,
+  `mapStructConvertersUseTheSharedConfig` (MapStruct `@Mapper` vs MyBatis
+  `@Mapper`), `persistenceModelsDeclareTheirTableAndTenant` (requires "at least
+  one field with `@PrimaryKey`"), and
+  `mybatisMapperParametersAreExplicitlyNamed` (requires `paramCount >= 2`).
+
+Exit criteria:
+
+- A changed-files run produces the same project-rule findings as a full run.
+- The pre-pass costs at most one extra parse of the files that declare a
+  contract, and no extra parse when the index is cached.
+- No finding is produced for an enum or a producer the file cannot see.
+- The index extent is reported so "0 findings" is distinguishable from "nothing
+  indexed".
+
 ### M5 — CFG and nullness without annotations (0.7, design review)
 
 **Status: in progress.** The N1/N2 core and the unified contract layer are
@@ -605,6 +734,12 @@ These are intentionally outside the current CodeNarc-completion goal:
   wrapped in `if (log.isDebugEnabled())`, plus parameterized logging checks.
 - **ArchUnit-style architecture rules**: deferred pending the real-project
   feature survey.
+- **Enum instead of string in business objects**: adapter-layer DTOs may carry
+  `String` codes, but `application`/`domain` fields should hold the enum and
+  convert at the boundary. This is the type-level successor of `EnumLiteral`:
+  it needs cross-module field types (§7.5 tier 2) and layer targets, and it
+  changes data objects when it fires, so it waits until the comparison-level
+  check has a measured false-positive rate on a real corpus.
 
 ## 7.5 A Groovy type system, for the rules that need one
 
@@ -630,7 +765,11 @@ in the fixture corpus. Closing that gap means a tiered type model, cheapest firs
 2. **Project index** — parse every Groovy source in the repository once, index
    declared types, their supertypes, members and static imports. Still no
    bytecode, but enough for `MissingOverrideAnnotation` and `ImplementationAsType`
-   within the project.
+   within the project. Implemented for `MissingOverrideAnnotation` as
+   `ProjectIndexNeeds::TYPES`; `Object` methods and a few JDK interfaces are
+   handled synthetically, and a library supertype ends the chain (no FNs are
+   introduced for the callers that matter, but overrides of library methods stay
+   invisible).
 3. **Optional classpath** — accept a compile classpath (Gradle hands one over
    easily) and resolve library types by reading signatures from jars. This is the
    only tier that answers questions about Spring, JDK and third-party types.
@@ -695,3 +834,11 @@ meet.
     benchmark.
 9. Whether to cache serialized AST/CST, or only diagnostics/facts, after
     profiling parse cost.
+10. Enum visibility: keep `[project.enums.visibility]` as the source of truth
+    (current lean, because it works without an architecture configuration), or
+    derive it from the arch role dependency graph and treat the block as an
+    override?
+11. Configuration discovery: explicit `--config` only (current lean for phase
+    A+B), or auto-load `groovylint.toml` from the project root as well?
+12. Should project rules join the default ruleset once their false-positive
+    budget on a real corpus is known?

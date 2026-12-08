@@ -3,7 +3,6 @@
 use std::collections::BTreeSet;
 
 use groovylint_core::Severity;
-use groovylint_semantics::FactPlan;
 use groovylint_syntax::ast::{AssignOp, Expr, ExprKind, Item, Literal, MethodDecl, Param, Stmt};
 
 use crate::registry::{RuleDescriptor, RuleInstanceImpl, descriptor};
@@ -755,7 +754,7 @@ impl AstRule for FloatingPointTypeRule {
                     sink.report(
                         field.span,
                         format!(
-                            "The field {} in class {} is of type {name}. Prefer using BigDecimal.",
+                            "The field {} in class {} is of type {name}. Prefer java.time (LocalDate/Instant).",
                             field.name,
                             self.classes.current()
                         ),
@@ -767,7 +766,7 @@ impl AstRule for FloatingPointTypeRule {
                     sink.report(
                         decl.span,
                         format!(
-                            "The variable {} in class {} is of type {name}. Prefer using BigDecimal.",
+                            "The variable {} in class {} is of type {name}. Prefer java.time (LocalDate/Instant).",
                             decl.name,
                             self.classes.current()
                         ),
@@ -779,7 +778,7 @@ impl AstRule for FloatingPointTypeRule {
                     sink.report(
                         method.span,
                         format!(
-                            "The method {} in class {} has a return type of {name}. Prefer using BigDecimal.",
+                            "The method {} in class {} has a return type of {name}. Prefer java.time (LocalDate/Instant).",
                             method.name,
                             self.classes.current()
                         ),
@@ -792,7 +791,7 @@ impl AstRule for FloatingPointTypeRule {
                     sink.report(
                         param.span,
                         format!(
-                            "The parameter named {} in method {} of class {} is of type {name}. Prefer using BigDecimal.",
+                            "The parameter named {} in method {} of class {} is of type {name}. Prefer java.time (LocalDate/Instant).",
                             param.name,
                             method.name,
                             self.classes.current()
@@ -1136,58 +1135,22 @@ fn equality_subject(expr: &Expr, source: &str) -> Option<String> {
 }
 
 /// Flags uses of `java.util.Date`.
+///
+/// Matches `CodeNarc`'s scope: `new Date(...)`/`new java.util.Date(...)` and the
+/// static `Date.parse`/`Date.UTC` calls. A declared field, parameter or local of
+/// type `Date` is **not** a violation there, so it is not one here either.
 pub struct NoJavaUtilDateRule;
 
-impl Rule for NoJavaUtilDateRule {
-    fn facts(&self) -> Option<FactPlan> {
-        Some(
-            FactPlan::CLASSES
-                .union(FactPlan::FIELDS)
-                .union(FactPlan::LOCALS)
-                .union(FactPlan::IMPORTS),
-        )
-    }
-}
+impl Rule for NoJavaUtilDateRule {}
 
 #[allow(clippy::items_after_statements)]
 impl FileRule for NoJavaUtilDateRule {
     fn check(&mut self, context: &FileContext<'_>, sink: &mut DiagnosticSink<'_>) {
-        let Some(facts) = context.facts else {
-            return;
-        };
-        let shadowed = facts.imports.iter().any(|import| {
+        let shadowed = context.script.imports.iter().any(|import| {
             import.path.ends_with(".Date")
                 && import.path != "java.util.Date"
                 && import.alias.as_deref().is_none_or(|alias| alias == "Date")
         });
-        for class in &facts.classes {
-            for field in &class.fields {
-                if is_date_type(field.type_name.as_deref(), shadowed)
-                    || is_date_type(field.initializer_type.as_deref(), shadowed)
-                {
-                    sink.report(
-                        field.span,
-                        format!(
-                            "The variable {} is of type java.util.Date. Prefer using BigDecimal.",
-                            field.name
-                        ),
-                    );
-                }
-            }
-        }
-        for local in &facts.locals {
-            if is_date_type(local.type_name.as_deref(), shadowed)
-                || is_date_type(local.initializer_type.as_deref(), shadowed)
-            {
-                sink.report(
-                    local.span,
-                    format!(
-                        "The variable {} is of type java.util.Date. Prefer using BigDecimal.",
-                        local.name
-                    ),
-                );
-            }
-        }
 
         struct Visitor<'a, 'b> {
             shadowed: bool,
@@ -1198,16 +1161,24 @@ impl FileRule for NoJavaUtilDateRule {
                 let NodeRef::Expr(expr) = node else {
                     return;
                 };
-                if let ExprKind::Call {
-                    receiver: Some(receiver),
-                    name,
-                    ..
-                } = &expr.kind
-                    && (name == "parse" || name == "UTC")
-                    && matches!(&unparen(receiver).kind, ExprKind::Variable(name) if is_date_type(Some(name), self.shadowed))
-                {
-                    self.sink
-                        .report(expr.span, "java.util.Date usage. Prefer using BigDecimal.");
+                match &expr.kind {
+                    ExprKind::New { type_name, .. } => {
+                        if is_date_type(Some(type_name), self.shadowed) {
+                            self.sink.report(expr.span, DATE_MESSAGE);
+                        }
+                    }
+                    ExprKind::Call {
+                        receiver: Some(receiver),
+                        name,
+                        ..
+                    } => {
+                        let is_static_call = (name == "parse" || name == "UTC")
+                            && matches!(&unparen(receiver).kind, ExprKind::Variable(base) if is_date_type(Some(base), self.shadowed));
+                        if is_static_call {
+                            self.sink.report(expr.span, DATE_MESSAGE);
+                        }
+                    }
+                    _ => {}
                 }
             }
             fn exit(&mut self, _node: NodeRef<'_>) {}
@@ -1215,6 +1186,10 @@ impl FileRule for NoJavaUtilDateRule {
         crate::traverse::walk_script(context.script, &mut Visitor { shadowed, sink });
     }
 }
+
+/// `CodeNarc`'s violation message, kept verbatim for parity.
+const DATE_MESSAGE: &str =
+    "Do not use java.util.Date. Prefer the classes in the java.time.* packages.";
 
 fn is_date_type(name: Option<&str>, shadowed: bool) -> bool {
     name.is_some_and(|name| {

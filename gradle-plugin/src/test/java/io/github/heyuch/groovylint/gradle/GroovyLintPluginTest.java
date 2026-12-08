@@ -198,6 +198,21 @@ class GroovyLintPluginTest {
     }
 
     @Test
+    void runsTheWholeBuildWithOneInvocation() throws IOException {
+        writeProject("0");
+
+        BuildResult result = run("groovylint");
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":groovylint").getOutcome());
+        assertTrue(result.task(":groovylintMain") == null, "the aggregate must not fan out to module tasks");
+        List<String> args = Files.readAllLines(projectDir.resolve("args.txt"));
+        assertTrue(args.contains("check"), args.toString());
+        assertTrue(
+                args.contains(projectDir.toRealPath().toString()),
+                "analyzer should receive the project root: " + args);
+    }
+
+    @Test
     void supportsConfigurationCache() throws IOException {
         writeProject("0");
 

@@ -88,6 +88,22 @@ pub(crate) fn string_literal(expr: &Expr) -> Option<String> {
     decode_string(raw)
 }
 
+/// Returns the decoded value of a plain (non-interpolated) string literal.
+///
+/// A `GString` is also a `Literal::String` in this AST, with the interpolation
+/// written as `$`; its value is assembled at runtime and cannot be compared with
+/// a constant, so it is not a plain literal here.
+pub(crate) fn plain_string(expr: &Expr) -> Option<String> {
+    let ExprKind::Literal(groovylint_syntax::ast::Literal::String(raw)) = &unparen(expr).kind
+    else {
+        return None;
+    };
+    if raw.contains('$') {
+        return None;
+    }
+    decode_string(raw)
+}
+
 fn decode_string(raw: &str) -> Option<String> {
     let body = if let Some(body) = raw.strip_prefix("'''") {
         body.strip_suffix("'''")?
@@ -120,6 +136,16 @@ fn decode_string(raw: &str) -> Option<String> {
         }
     }
     Some(decoded)
+}
+
+/// Shortens text for a diagnostic, on a character boundary.
+pub(crate) fn shorten(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_string();
+    }
+    let mut shortened: String = text.chars().take(limit.saturating_sub(3)).collect();
+    shortened.push_str("...");
+    shortened
 }
 
 /// Returns whether a binary expression uses a comparison operator.

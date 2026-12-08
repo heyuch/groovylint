@@ -24,6 +24,7 @@ import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.Optional;
+import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
@@ -76,6 +77,65 @@ public abstract class GroovyLintTask extends DefaultTask {
     @Input
     public abstract Property<String> getNullcheckMode();
 
+    /** Optional debt baseline file.
+     *
+     * @return the optional baseline file
+     */
+    @InputFile
+    @Optional
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract RegularFileProperty getBaseline();
+
+    /** Optional project index to reuse instead of building one.
+     *
+     * <p>Internal rather than an input: the file is produced by another task in
+     * the same build and may be absent when that task is skipped.
+     *
+     * @return the optional project index file
+     */
+    @Internal
+    public abstract RegularFileProperty getProjectIndex();
+
+    /** XML resources to report on.
+     *
+     * @return the resource files
+     */
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getResources();
+
+    /** Git ref for a three-point changed-files diff.
+     *
+     * @return the optional baseline ref
+     */
+    @Input
+    @Optional
+    public abstract Property<String> getChangedBaseline();
+
+    /** Git ref for a two-point changed-files diff.
+     *
+     * @return the optional ref
+     */
+    @Input
+    @Optional
+    public abstract Property<String> getChangedSince();
+
+    /** Comma-separated commits to take the file set from.
+     *
+     * @return the optional commit list
+     */
+    @Input
+    @Optional
+    public abstract Property<String> getChangedCommits();
+
+    /** Output file for the `index` command.
+     *
+     * @return the index output file
+     */
+    @OutputFile
+    @Optional
+    public abstract RegularFileProperty getIndexOutput();
+
     /** Number of analyzer worker threads.
      *
      * @return the thread count
@@ -112,6 +172,14 @@ public abstract class GroovyLintTask extends DefaultTask {
      */
     @Internal
     public abstract DirectoryProperty getWorkingDirectory();
+
+    /** Gradle root project directory: module ids and the project-wide index
+     * must be computed from the whole build, not from one module's source roots.
+     *
+     * @return the root project directory
+     */
+    @Internal
+    public abstract DirectoryProperty getProjectRoot();
 
     /** Shared cache used to store extracted native binaries.
      *
@@ -161,13 +229,23 @@ public abstract class GroovyLintTask extends DefaultTask {
     /** Runs the analyzer over the configured source directories. */
     @TaskAction
     public void lint() {
+        if ("index".equals(getCommand().get())) {
+            runIndex();
+            return;
+        }
         List<File> sources = getSourceDirectories().getFiles().stream()
                 .filter(File::isDirectory)
                 .sorted(Comparator.comparing(File::getAbsolutePath))
                 .toList();
         if (sources.isEmpty()) {
-            getLogger().lifecycle("groovylint: no Groovy source directories found");
-            return;
+            // The aggregate task has no source-set directories: it analyzes the
+            // project root once.
+            if (getProjectRoot().isPresent()) {
+                sources = List.of(getProjectRoot().get().getAsFile());
+            } else {
+                getLogger().lifecycle("groovylint: no Groovy source directories found");
+                return;
+            }
         }
 
         File binary = getExecutable().isPresent()
@@ -198,6 +276,33 @@ public abstract class GroovyLintTask extends DefaultTask {
         }
         arguments.add("--threads");
         arguments.add(Integer.toString(Math.max(1, getThreads().get())));
+        if (getProjectRoot().isPresent()) {
+            arguments.add("--project-root");
+            arguments.add(getProjectRoot().get().getAsFile().getAbsolutePath());
+        }
+        if (!"nullcheck".equals(getCommand().get())
+                && !getExecutable().isPresent()
+                && getProjectIndex().isPresent()
+                && Files.isRegularFile(getProjectIndex().get().getAsFile().toPath())) {
+            arguments.add("--project-index");
+            arguments.add(getProjectIndex().get().getAsFile().getAbsolutePath());
+        }
+        if (!"nullcheck".equals(getCommand().get()) && !"index".equals(getCommand().get())) {
+            for (File resource : getResources()) {
+                arguments.add("--resource");
+                arguments.add(resource.getAbsolutePath());
+            }
+        }
+        if (getChangedBaseline().isPresent()) {
+            arguments.add("--changed-baseline");
+            arguments.add(getChangedBaseline().get());
+        } else if (getChangedSince().isPresent()) {
+            arguments.add("--changed-since");
+            arguments.add(getChangedSince().get());
+        } else if (getChangedCommits().isPresent()) {
+            arguments.add("--changed-commits");
+            arguments.add(getChangedCommits().get());
+        }
         if ("nullcheck".equals(getCommand().get())) {
             arguments.add("--mode");
             arguments.add(getNullcheckMode().get());
@@ -208,6 +313,10 @@ public abstract class GroovyLintTask extends DefaultTask {
         } else if (getConfigFile().isPresent()) {
             arguments.add("--config");
             arguments.add(getConfigFile().get().getAsFile().getAbsolutePath());
+        }
+        if (getBaseline().isPresent()) {
+            arguments.add("--baseline");
+            arguments.add(getBaseline().get().getAsFile().getAbsolutePath());
         }
         for (String pattern : getExclude().getOrElse(List.of())) {
             arguments.add("--exclude");
@@ -234,6 +343,43 @@ public abstract class GroovyLintTask extends DefaultTask {
         }
         if (exitCode != 0) {
             throw new GradleException("groovylint failed with exit code " + exitCode);
+        }
+    }
+
+    /** Runs `groovylint index` once for the whole build. */
+    private void runIndex() {
+        if (!getIndexOutput().isPresent() || !getProjectRoot().isPresent()) {
+            throw new GradleException("groovylint index needs projectRoot and indexOutput");
+        }
+        File binary = (getExecutable().isPresent()
+                ? getExecutable().get().getAsFile().toPath()
+                : NativeBinary.extract(
+                        getNativeVersion().get(),
+                        getNativeCacheDirectory().get().getAsFile().toPath()))
+                .toFile();
+        if (!binary.isFile()) {
+            throw new GradleException("groovylint executable does not exist: " + binary);
+        }
+        File root = getProjectRoot().get().getAsFile();
+        File output = getIndexOutput().get().getAsFile();
+        List<String> arguments = new ArrayList<>();
+        arguments.add("index");
+        arguments.add("--threads");
+        arguments.add(Integer.toString(Math.max(1, getThreads().get())));
+        arguments.add("--project-root");
+        arguments.add(root.getAbsolutePath());
+        arguments.add("--output");
+        arguments.add(output.getAbsolutePath());
+        arguments.add(root.getAbsolutePath());
+        ExecResult result = getExecOperations().exec(spec -> {
+            spec.setExecutable(binary);
+            spec.setArgs(arguments);
+            spec.setWorkingDir(getWorkingDirectory().get().getAsFile());
+            spec.setIgnoreExitValue(true);
+        });
+        if (result.getExitValue() != 0) {
+            throw new GradleException(
+                    "groovylint failed to build the project index (exit code " + result.getExitValue() + ")");
         }
     }
 

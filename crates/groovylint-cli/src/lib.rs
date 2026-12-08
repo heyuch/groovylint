@@ -5,12 +5,15 @@ mod cache;
 mod changed;
 mod cli;
 mod discovery;
+mod project_index;
 mod report;
+mod selective;
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::thread::available_parallelism;
 
 use anyhow::{Context, Result, bail};
@@ -18,6 +21,7 @@ use clap::Parser;
 use groovylint_config as config;
 use groovylint_core::{Diagnostic, Severity, SourceFile};
 use groovylint_rules::{Engine, RuleRegistry};
+use groovylint_semantics::{EnumVisibility, PathIndex, ProjectIndexNeeds};
 use groovylint_syntax::parser::parse;
 use rayon::ThreadPoolBuilder;
 use rayon::prelude::*;
@@ -38,8 +42,29 @@ struct NullcheckRequest {
     initialization_check: bool,
 }
 
+/// Which analyzers a command runs, independent of what the configuration declares.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Analyzers {
+    /// Rules, architecture and nullness, as configured.
+    All,
+    /// Lint rules only.
+    Rules,
+    /// Architecture only.
+    Arch,
+}
+
 struct AnalysisRequest {
     paths: Vec<PathBuf>,
+    /// A project index written by `groovylint index`, reused instead of built.
+    project_index: Option<PathBuf>,
+    /// XML resources to report on; every changelog is still read for context.
+    resources: Vec<PathBuf>,
+    /// Lowest severity that fails the run; `None` means any finding.
+    fail_on: Option<Severity>,
+    /// Project root for module ids and the project-wide index.
+    project_root: Option<PathBuf>,
+    /// Unified configuration file (`groovylint.toml` or a legacy ruleset).
+    config: Option<PathBuf>,
     rules: Option<RuleSource>,
     arch_config: Option<PathBuf>,
     nullcheck: Option<NullcheckRequest>,
@@ -51,6 +76,7 @@ struct AnalysisRequest {
     cache_dir: Option<PathBuf>,
     keep_empty_reports: bool,
     changed: changed::ChangedArgs,
+    analyzers: Analyzers,
 }
 
 /// Parses command-line arguments and runs the requested command.
@@ -69,6 +95,11 @@ impl AnalysisRequest {
     fn from_analyze(args: &cli::AnalyzeArgs) -> Self {
         Self {
             paths: args.paths.clone(),
+            project_index: args.project_index.clone(),
+            resources: args.resource.clone(),
+            fail_on: args.fail_on.map(fail_on_severity),
+            project_root: args.project_root.clone(),
+            config: args.config.clone(),
             rules: args.rules.clone().map(RuleSource::File),
             arch_config: args.arch_config.clone(),
             nullcheck: args.nullcheck.then(|| NullcheckRequest {
@@ -93,17 +124,19 @@ impl AnalysisRequest {
             cache_dir: args.cache_dir.clone(),
             keep_empty_reports: true,
             changed: args.changed.clone(),
+            analyzers: Analyzers::All,
         }
     }
 
     fn from_check(args: &cli::CheckArgs) -> Self {
         Self {
             paths: args.paths.clone(),
-            rules: Some(
-                args.config
-                    .clone()
-                    .map_or(RuleSource::DefaultBasic, RuleSource::File),
-            ),
+            project_index: args.project_index.clone(),
+            resources: args.resource.clone(),
+            fail_on: args.fail_on.map(fail_on_severity),
+            project_root: args.project_root.clone(),
+            config: args.config.clone(),
+            rules: args.config.is_none().then_some(RuleSource::DefaultBasic),
             arch_config: None,
             nullcheck: None,
             exclude: args.exclude.clone(),
@@ -114,14 +147,20 @@ impl AnalysisRequest {
             cache_dir: args.cache_dir.clone(),
             keep_empty_reports: true,
             changed: args.changed.clone(),
+            analyzers: Analyzers::Rules,
         }
     }
 
     fn from_arch(args: &cli::ArchArgs) -> Self {
         Self {
             paths: args.paths.clone(),
+            project_index: None,
+            resources: Vec::new(),
+            fail_on: args.fail_on.map(fail_on_severity),
+            project_root: args.project_root.clone(),
+            config: Some(args.config.clone()),
             rules: None,
-            arch_config: Some(args.config.clone()),
+            arch_config: None,
             nullcheck: None,
             exclude: args.exclude.clone(),
             format: args.format,
@@ -131,12 +170,18 @@ impl AnalysisRequest {
             cache_dir: args.cache_dir.clone(),
             keep_empty_reports: false,
             changed: args.changed.clone(),
+            analyzers: Analyzers::Arch,
         }
     }
 
     fn from_nullcheck(args: &cli::NullcheckArgs) -> Self {
         Self {
             paths: args.paths.clone(),
+            project_index: None,
+            resources: Vec::new(),
+            fail_on: args.fail_on.map(fail_on_severity),
+            project_root: args.project_root.clone(),
+            config: None,
             rules: None,
             arch_config: None,
             nullcheck: Some(NullcheckRequest {
@@ -161,6 +206,7 @@ impl AnalysisRequest {
             cache_dir: args.cache_dir.clone(),
             keep_empty_reports: true,
             changed: args.changed.clone(),
+            analyzers: Analyzers::All,
         }
     }
 }
@@ -169,10 +215,56 @@ fn try_run(cli: cli::Cli) -> Result<ExitCode> {
     match cli.command {
         cli::Command::Analyze(args) => run_analyze(&args),
         cli::Command::Check(args) => run_check(&args),
+        cli::Command::Index(args) => run_index(&args),
         cli::Command::Nullcheck(args) => run_nullcheck(&args),
         cli::Command::Arch(args) => run_arch(&args),
         cli::Command::Baseline(args) => run_baseline(&args),
     }
+}
+
+fn run_index(args: &cli::IndexArgs) -> Result<ExitCode> {
+    let root = args.project_root.as_ref().map_or_else(
+        || project_root(&args.paths),
+        |path| fs::canonicalize(path).unwrap_or_else(|_| path.clone()),
+    );
+    let (discovered, _) =
+        select_files(&args.paths, &changed::ChangedArgs::default(), &args.exclude)?;
+    if discovered.is_empty() {
+        bail!("no Groovy source files found to index");
+    }
+    // The freshness check only needs paths and mtimes. Canonicalizing 25k paths
+    // costs more than the check itself, so it happens only on a rebuild.
+    let newest_source_mtime = project_index::newest_mtime(&discovered);
+    if project_index::is_fresh(&args.output, newest_source_mtime) {
+        eprintln!("project index: up to date ({})", args.output.display());
+        return Ok(ExitCode::SUCCESS);
+    }
+    let files: Vec<PathBuf> = discovered
+        .into_iter()
+        .map(|path| fs::canonicalize(&path).unwrap_or(path))
+        .collect();
+    let threads = args
+        .threads
+        .unwrap_or_else(|| available_parallelism().map_or(1, std::num::NonZeroUsize::get));
+    if threads == 0 {
+        bail!("--threads must be greater than zero");
+    }
+    let pool = ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .context("failed to create worker thread pool")?;
+    let needs = ProjectIndexNeeds::ENUMS.union(ProjectIndexNeeds::I18N);
+    let indexed = project_index::build(&pool, &files, &root, needs);
+    eprintln!(
+        "project index: {} enum constant(s), {} i18n producer(s), {} i18n sink(s) from {} file(s)",
+        indexed.index.enums.constant_count(),
+        indexed.index.i18n.producer_count(),
+        indexed.index.i18n.sink_count(),
+        indexed.files,
+    );
+    project_index::write_index(&indexed.index, &args.output, newest_source_mtime)?;
+    eprintln!("project index: wrote {}", args.output.display());
+    Ok(ExitCode::SUCCESS)
 }
 
 fn run_analyze(args: &cli::AnalyzeArgs) -> Result<ExitCode> {
@@ -192,7 +284,9 @@ fn run_nullcheck(args: &cli::NullcheckArgs) -> Result<ExitCode> {
 }
 
 fn run_request(request: &AnalysisRequest) -> Result<ExitCode> {
-    let (mut reports, root, filter) = collect_analysis(request)?;
+    let analysis = collect_analysis(request)?;
+    let mut reports = analysis.reports;
+    let root = analysis.root;
     if !request.keep_empty_reports {
         reports.retain(|report| !report.diagnostics.is_empty());
     }
@@ -203,10 +297,11 @@ fn run_request(request: &AnalysisRequest) -> Result<ExitCode> {
             .map(|report| relative_path(report.source.path(), &root))
             .collect::<std::collections::BTreeSet<_>>()
     });
+    let baseline = request.baseline.as_deref().or(analysis.baseline.as_deref());
     let baseline_stats = apply_baseline_option(
         &mut reports,
         &root,
-        request.baseline.as_deref(),
+        baseline,
         request.show_baselined,
         scope.as_ref(),
     )?;
@@ -215,73 +310,418 @@ fn run_request(request: &AnalysisRequest) -> Result<ExitCode> {
     match request.format {
         cli::OutputFormat::Text => {
             write_text(&reports);
-            eprintln!("{}{}", summary_line(summary), filter_note(filter.as_ref()));
+            eprintln!(
+                "{}{}",
+                summary_line(summary),
+                filter_note(analysis.filter.as_ref())
+            );
         }
         cli::OutputFormat::Json => print!("{}", write_json(&reports, summary)?),
     }
-    if run_failed(summary, baseline_stats) {
+    if run_failed(summary, baseline_stats, analysis.fail_on) {
         Ok(ExitCode::from(1))
     } else {
         Ok(ExitCode::SUCCESS)
     }
 }
 
-fn collect_analysis(
+/// Everything one analysis run produced.
+struct Analysis {
+    reports: Vec<FileReport>,
+    root: PathBuf,
+    filter: Option<String>,
+    baseline: Option<PathBuf>,
+    fail_on: Option<Severity>,
+}
+
+/// Maps the CLI spelling to the severity type.
+/// Runs the resource rules over every changelog of the project and keeps the
+/// findings of the selected files.
+fn append_resource_reports(
+    by_path: &mut BTreeMap<PathBuf, FileReport>,
     request: &AnalysisRequest,
-) -> Result<(Vec<FileReport>, PathBuf, Option<String>)> {
-    if request.rules.is_none() && request.arch_config.is_none() && request.nullcheck.is_none() {
-        bail!("analyze requires at least one of --rules, --arch-config, or --nullcheck");
+    settings: &groovylint_resources::LiquibaseSettings,
+    root: &Path,
+) -> Result<()> {
+    let context = discovery::collect_changelogs(root, &request.exclude)?;
+    if context.is_empty() {
+        return Ok(());
+    }
+    let selected = resolve_resource_selection(request, &context);
+    if selected.is_empty() {
+        return Ok(());
     }
 
-    let registry = RuleRegistry::builtin();
-    let (engine, ruleset_label) = match request.rules.as_ref() {
-        Some(RuleSource::File(path)) => {
-            let ruleset = config::load(path)?;
-            for warning in &ruleset.warnings {
-                eprintln!("warning: {warning}");
-            }
-            (
-                Some(Engine::from_codenarc_entries(&registry, &ruleset.entries())),
-                path.display().to_string(),
-            )
+    let mut files = Vec::new();
+    let mut texts = BTreeMap::new();
+    for path in &context {
+        if let Ok(text) = fs::read_to_string(path) {
+            texts.insert(path.clone(), text.clone());
+            let display = relative_path(path, root);
+            let module = groovylint_semantics::module_for(path, root);
+            files.push(groovylint_resources::ResourceFile {
+                path: path.clone(),
+                display,
+                module,
+                text,
+            });
         }
-        Some(RuleSource::DefaultBasic) => (
-            Some(Engine::from_codenarc_entries(
-                &registry,
-                &config::default_basic().entries(),
-            )),
-            "rulesets/basic.xml (CodeNarc 4.0.0)".to_string(),
-        ),
-        None => (None, String::new()),
-    };
-    if let Some(engine) = &engine
-        && !engine.unsupported().is_empty()
+    }
+
+    let severity = settings.severity.unwrap_or(Severity::Warning);
+    for finding in groovylint_resources::check_liquibase(&files, &selected, settings) {
+        let diagnostic = Diagnostic::new(
+            finding.rule,
+            severity,
+            finding.message,
+            groovylint_core::Span::new(finding.start, finding.start + 1),
+        )
+        .with_kind("liquibase");
+        let path = finding.path;
+        let text = texts.get(&path).cloned().unwrap_or_default();
+        by_path
+            .entry(path.clone())
+            .or_insert_with(|| FileReport {
+                source: SourceFile::new(path, text),
+                diagnostics: Vec::new(),
+            })
+            .diagnostics
+            .push(diagnostic);
+    }
+    Ok(())
+}
+
+/// Expands `--resource` into the selected changelogs; an empty list means all of
+/// them on a full run and none on a changed-only run.
+fn resolve_resource_selection(
+    request: &AnalysisRequest,
+    context: &[PathBuf],
+) -> std::collections::BTreeSet<PathBuf> {
+    use std::collections::BTreeSet;
+
+    if request.resources.is_empty() {
+        if request.changed.requested() {
+            return BTreeSet::new();
+        }
+        return context.iter().cloned().collect();
+    }
+
+    let mut selected = BTreeSet::new();
+    for path in &request.resources {
+        let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+        if canonical.is_dir() {
+            for file in context {
+                if file.starts_with(&canonical) {
+                    selected.insert(file.clone());
+                }
+            }
+            continue;
+        }
+        if context.contains(&canonical) {
+            selected.insert(canonical);
+        } else {
+            eprintln!(
+                "warning: --resource {} is not under a db-scripts directory",
+                path.display()
+            );
+        }
+    }
+    selected
+}
+
+fn fail_on_severity(arg: cli::FailOnArg) -> Severity {
+    match arg {
+        cli::FailOnArg::Info => Severity::Info,
+        cli::FailOnArg::Warning => Severity::Warning,
+        cli::FailOnArg::Error => Severity::Error,
+    }
+}
+
+/// The analyzers selected by the command and the configuration file.
+struct ResolvedAnalysis {
+    engine: Option<Engine>,
+    fail_on: Option<Severity>,
+    arch: Option<groovylint_arch::ArchConfig>,
+    nullcheck: Option<NullcheckRequest>,
+    liquibase: Option<groovylint_resources::LiquibaseSettings>,
+    visibility: EnumVisibility,
+    baseline: Option<PathBuf>,
+}
+
+/// Resolves flags and configuration files into the analyzers this run executes.
+fn resolve_analysis(
+    request: &AnalysisRequest,
+    registry: &RuleRegistry,
+) -> Result<ResolvedAnalysis> {
+    let (configuration, legacy_arch) = load_configuration(request)?;
+    let engine = resolve_engine(
+        request,
+        configuration.as_ref(),
+        legacy_arch.as_ref(),
+        registry,
+    )?;
+    let architecture = resolve_architecture(request, configuration.as_ref(), legacy_arch)?;
+    let nullcheck = resolve_nullcheck(request, configuration.as_ref());
+    let liquibase = configuration
+        .as_ref()
+        .and_then(|config| config.liquibase.clone());
+
+    if request.analyzers == Analyzers::All
+        && engine.is_none()
+        && architecture.is_none()
+        && nullcheck.is_none()
+        && liquibase.is_none()
     {
-        eprintln!(
-            "note: {} rule(s) enabled from {ruleset_label}; {} CodeNarc rule(s) are not implemented yet and were skipped",
-            engine.rule_count(),
-            engine.unsupported().len()
+        bail!(
+            "analyze requires at least one analyzer: configure [rules], [architecture] or [nullcheck], or pass --rules/--arch-config/--nullcheck"
         );
     }
-    let arch = request
-        .arch_config
+
+    let baseline = request.baseline.clone().or_else(|| {
+        configuration
+            .as_ref()
+            .and_then(|config| config.baseline.clone())
+    });
+    let visibility = configuration
         .as_ref()
-        .map(|path| {
-            let text = fs::read_to_string(path)
-                .with_context(|| format!("failed to read {}", path.display()))?;
-            groovylint_arch::parse(&text)
-                .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))
-        })
-        .transpose()?;
+        .map_or_else(EnumVisibility::default, |config| {
+            config.project.enum_visibility.clone()
+        });
+    let fail_on = request
+        .fail_on
+        .or_else(|| configuration.as_ref().and_then(|config| config.fail_on));
+
+    Ok(ResolvedAnalysis {
+        engine,
+        fail_on,
+        arch: architecture,
+        nullcheck,
+        liquibase,
+        visibility,
+        baseline,
+    })
+}
+
+/// Loads `--config`, splitting a native configuration from a standalone
+/// architecture file.
+fn load_configuration(
+    request: &AnalysisRequest,
+) -> Result<(
+    Option<config::ResolvedConfig>,
+    Option<groovylint_arch::ArchConfig>,
+)> {
+    let mut configuration = None;
+    let mut legacy_arch = None;
+    if let Some(path) = &request.config {
+        match config::load_any(path)? {
+            config::Loaded::Config(loaded) => {
+                print_config_warnings(&loaded);
+                configuration = Some(*loaded);
+            }
+            config::Loaded::Architecture(arch) => legacy_arch = Some(arch),
+        }
+    }
+    Ok((configuration, legacy_arch))
+}
+
+/// Builds the rule engine, or `None` when the command does not run rules.
+fn resolve_engine(
+    request: &AnalysisRequest,
+    configuration: Option<&config::ResolvedConfig>,
+    legacy_arch: Option<&groovylint_arch::ArchConfig>,
+    registry: &RuleRegistry,
+) -> Result<Option<Engine>> {
+    if request.analyzers == Analyzers::Arch {
+        return Ok(None);
+    }
+    if request.analyzers == Analyzers::Rules
+        && legacy_arch.is_some()
+        && let Some(path) = &request.config
+    {
+        bail!(
+            "`{}` is an architecture configuration, not a ruleset",
+            path.display()
+        );
+    }
+
+    let mut selection = configuration
+        .map(|config| config.rules.clone())
+        .filter(|rules| !rules.is_empty());
+    let mut ruleset_label = request
+        .config
+        .as_ref()
+        .map_or_else(String::new, |path| path.display().to_string());
+    if selection.is_none()
+        && let Some(source) = &request.rules
+    {
+        match source {
+            RuleSource::DefaultBasic => {
+                selection = Some(config::default_basic_config().rules);
+                ruleset_label = config::default_ruleset_display_path().display().to_string();
+            }
+            RuleSource::File(path) => match config::load_any(path)? {
+                config::Loaded::Config(loaded) => {
+                    print_config_warnings(&loaded);
+                    selection = Some(loaded.rules);
+                    ruleset_label = path.display().to_string();
+                }
+                config::Loaded::Architecture(_) => {
+                    bail!(
+                        "`{}` is an architecture configuration, not a ruleset",
+                        path.display()
+                    );
+                }
+            },
+        }
+    }
+
+    let engine = selection.map(|selection| Engine::from_entries(registry, &selection.rules));
+    let has_liquibase = configuration.is_some_and(|config| config.liquibase.is_some());
+    if request.analyzers == Analyzers::Rules && engine.is_none() && !has_liquibase {
+        bail!("`check` needs a ruleset: `{ruleset_label}` has no [rules] entries");
+    }
+    report_unsupported_rules(engine.as_ref(), &ruleset_label);
+    Ok(engine)
+}
+
+/// Picks the architecture rules, honouring the flag before the configuration.
+fn resolve_architecture(
+    request: &AnalysisRequest,
+    configuration: Option<&config::ResolvedConfig>,
+    legacy_arch: Option<groovylint_arch::ArchConfig>,
+) -> Result<Option<groovylint_arch::ArchConfig>> {
+    if request.analyzers == Analyzers::Rules {
+        if let Some(config) = configuration
+            && (config.architecture.is_some() || config.nullcheck.enabled)
+        {
+            eprintln!(
+                "note: `check` runs lint rules only; [architecture] and [nullcheck] were ignored (use `analyze`)"
+            );
+        }
+        return Ok(None);
+    }
+
+    let from_flag = match &request.arch_config {
+        Some(path) => Some(load_architecture(path)?),
+        None => None,
+    };
+    let architecture = from_flag
+        .or(legacy_arch)
+        .or_else(|| configuration.and_then(|config| config.architecture.clone()));
+    if request.analyzers == Analyzers::Arch && architecture.is_none() {
+        bail!(
+            "no architecture configuration: `{}` has no [architecture] section",
+            request.config.as_ref().map_or_else(
+                || "the command line".to_string(),
+                |path| path.display().to_string()
+            )
+        );
+    }
+    if request.analyzers == Analyzers::Arch
+        && let Some(config) = configuration
+        && !config.rules.is_empty()
+    {
+        eprintln!(
+            "note: `arch` runs architecture rules only; [rules] were ignored (use `analyze`)"
+        );
+    }
+    Ok(architecture)
+}
+
+/// Picks the nullness request, honouring the flag before the configuration.
+fn resolve_nullcheck(
+    request: &AnalysisRequest,
+    configuration: Option<&config::ResolvedConfig>,
+) -> Option<NullcheckRequest> {
+    if request.analyzers != Analyzers::All {
+        return None;
+    }
+    request.nullcheck.clone().or_else(|| {
+        configuration
+            .filter(|config| config.nullcheck.enabled)
+            .map(|config| nullcheck_request(&config.nullcheck))
+    })
+}
+
+fn print_config_warnings(config: &config::ResolvedConfig) {
+    for warning in &config.warnings {
+        eprintln!("warning: {warning}");
+    }
+}
+
+fn report_unsupported_rules(engine: Option<&Engine>, label: &str) {
+    let Some(engine) = engine else {
+        return;
+    };
+    let mut unknown = Vec::new();
+    let mut unimplemented = 0;
+    for id in engine.unsupported() {
+        if id.starts_with("org.codenarc.") {
+            unimplemented += 1;
+        } else {
+            unknown.push(id.clone());
+        }
+    }
+    for id in unknown {
+        eprintln!("warning: unknown rule `{id}` in {label}");
+    }
+    if unimplemented > 0 {
+        eprintln!(
+            "note: {} rule(s) enabled from {label}; {unimplemented} CodeNarc rule(s) are not implemented yet and were skipped",
+            engine.rule_count()
+        );
+    }
+}
+
+fn load_architecture(path: &Path) -> Result<groovylint_arch::ArchConfig> {
+    match config::load_any(path)? {
+        config::Loaded::Architecture(arch) => Ok(arch),
+        config::Loaded::Config(loaded) => loaded
+            .architecture
+            .ok_or_else(|| anyhow::anyhow!("`{}` has no [architecture] section", path.display())),
+    }
+}
+
+fn nullcheck_request(settings: &config::NullcheckSettings) -> NullcheckRequest {
+    let mode = match settings.mode {
+        config::NullnessMode::Conservative => groovylint_analysis::nullability::Mode::Conservative,
+        config::NullnessMode::Inferred => groovylint_analysis::nullability::Mode::Inferred,
+        config::NullnessMode::Strict => groovylint_analysis::nullability::Mode::Strict,
+    };
+    NullcheckRequest {
+        mode,
+        contracts: settings.contracts.clone(),
+        marked_only: settings.marked_only,
+        initialization_check: settings.initialization_check,
+    }
+}
+
+fn collect_analysis(request: &AnalysisRequest) -> Result<Analysis> {
+    let registry = RuleRegistry::builtin();
+    let ResolvedAnalysis {
+        engine,
+        fail_on,
+        arch,
+        nullcheck,
+        liquibase,
+        visibility,
+        baseline,
+    } = resolve_analysis(request, &registry)?;
+
     let arch_plan = arch.as_ref().map(groovylint_arch::fact_plan);
-    let empty_engine = Engine::empty();
-    let facts_engine = engine.as_ref().unwrap_or(&empty_engine);
-    let null = request.nullcheck.as_ref();
+    let null = nullcheck.as_ref();
     let null_options = groovylint_analysis::nullcheck::Options {
         initialization_check: null.is_some_and(|null| null.initialization_check),
     };
 
-    let root = project_root(&request.paths);
+    let root = request.project_root.as_ref().map_or_else(
+        || project_root(&request.paths),
+        |path| fs::canonicalize(path).unwrap_or_else(|_| path.clone()),
+    );
+    let discovery_paths: Vec<PathBuf> = match &request.project_root {
+        Some(path) => vec![path.clone()],
+        None => request.paths.clone(),
+    };
     let changed_requested = request.changed.requested();
     let (selected, filter) = select_files(&request.paths, &request.changed, &request.exclude)?;
     let selected: Vec<PathBuf> = selected
@@ -289,22 +729,78 @@ fn collect_analysis(
         .map(|path| fs::canonicalize(&path).unwrap_or(path))
         .collect();
     let selected_set: std::collections::BTreeSet<PathBuf> = selected.iter().cloned().collect();
-    let files: Vec<PathBuf> = if arch.is_some() && changed_requested {
-        // Architecture needs the full symbol universe. Only the selected files get
-        // full reference facts; the rest are declaration-only.
+
+    let project_needs = engine
+        .as_ref()
+        .map_or(ProjectIndexNeeds::EMPTY, Engine::project_needs);
+    // A prebuilt index removes the need to discover the full project for the
+    // enum/I18nText pass. Architecture still needs the universe for its path index.
+    let load_index = !project_needs.is_empty() && request.project_index.is_some();
+    let needs_full_universe =
+        changed_requested && (arch.is_some() || (!project_needs.is_empty() && !load_index));
+    let all_files: Option<Vec<PathBuf>> = if needs_full_universe {
+        // Architecture and cross-file rules need the full declaration universe;
+        // only the selected files are reported on.
         let (all, _) = select_files(
-            &request.paths,
+            &discovery_paths,
             &changed::ChangedArgs::default(),
             &request.exclude,
         )?;
-        all.into_iter()
-            .map(|path| fs::canonicalize(&path).unwrap_or(path))
-            .collect()
+        Some(
+            all.into_iter()
+                .map(|path| fs::canonicalize(&path).unwrap_or(path))
+                .collect(),
+        )
+    } else {
+        None
+    };
+    let universe: Vec<PathBuf> = all_files.clone().unwrap_or_else(|| selected.clone());
+    let arch_needs_full = arch
+        .as_ref()
+        .is_some_and(groovylint_arch::ArchConfig::needs_full_graph);
+    let files: Vec<PathBuf> = if arch.is_some() && changed_requested {
+        if arch_needs_full {
+            universe.clone()
+        } else {
+            let index = PathIndex::build(&universe);
+            let closure = selective::closure(&selected, &index);
+            eprintln!(
+                "arch: selective universe: {} changed file(s) + {} referenced file(s) of {}",
+                selected.len(),
+                closure.len(),
+                universe.len()
+            );
+            let mut files = selected.clone();
+            files.extend(closure);
+            files.sort();
+            files.dedup();
+            files
+        }
     } else {
         selected.clone()
     };
+    let index_files: Vec<PathBuf> = universe;
     if files.is_empty() {
-        return Ok((Vec::new(), root, filter));
+        // A resource-only run still has work: the XML rules do not need a
+        // Groovy source file.
+        let mut by_path = BTreeMap::new();
+        if let Some(settings) = liquibase.as_ref() {
+            append_resource_reports(&mut by_path, request, settings, &root)?;
+        }
+        let mut reports: Vec<FileReport> = by_path.into_values().collect();
+        for report in &mut reports {
+            report
+                .diagnostics
+                .sort_by_key(|diagnostic| diagnostic.span.start);
+        }
+        reports.sort_by(|left, right| left.source.path().cmp(right.source.path()));
+        return Ok(Analysis {
+            reports,
+            root,
+            filter,
+            baseline,
+            fail_on,
+        });
     }
 
     let threads = request
@@ -317,6 +813,39 @@ fn collect_analysis(
         .num_threads(threads)
         .build()
         .context("failed to create worker thread pool")?;
+
+    let project_index = if project_needs.is_empty() {
+        groovylint_semantics::ProjectIndex::default()
+    } else if let Some(path) = &request.project_index {
+        let index = project_index::read_index(path)?;
+        eprintln!(
+            "project index: loaded {} enum constant(s), {} i18n producer(s), {} i18n sink(s) from {}",
+            index.enums.constant_count(),
+            index.i18n.producer_count(),
+            index.i18n.sink_count(),
+            path.display()
+        );
+        index
+    } else {
+        let indexed = project_index::build(&pool, &index_files, &root, project_needs);
+        eprintln!(
+            "project index: {} enum constant(s), {} i18n producer(s), {} i18n sink(s) from {} file(s)",
+            indexed.index.enums.constant_count(),
+            indexed.index.i18n.producer_count(),
+            indexed.index.i18n.sink_count(),
+            indexed.files,
+        );
+        indexed.index
+    };
+    let mut project_index = project_index;
+    if project_needs.contains(ProjectIndexNeeds::TYPES) {
+        project_index.types = project_index::build_types(&pool, &index_files, &selected, &root);
+    }
+    let engine = engine.map(|engine| {
+        engine.with_project_index(Arc::new(project_index.with_enum_visibility(visibility)))
+    });
+    let empty_engine = Engine::empty();
+    let facts_engine = engine.as_ref().unwrap_or(&empty_engine);
 
     let build_changed = selected_set.iter().any(|path| {
         path.file_name()
@@ -349,11 +878,18 @@ fn collect_analysis(
             .par_iter()
             .map(|path| {
                 let selected_path = selected_set.contains(path);
+                let file_facts_engine = if selected_path {
+                    facts_engine
+                } else {
+                    // Facts for an unchanged file are collected without running
+                    // rules: their diagnostics could never be reported.
+                    &empty_engine
+                };
                 analyze_unified_file(
                     path,
                     selected_path.then_some(engine.as_ref()).flatten(),
-                    facts_engine,
-                    arch_plan,
+                    file_facts_engine,
+                    facts_plan_for(arch_plan, selected_path),
                     selected_path && null.is_some(),
                     null.map_or(
                         groovylint_analysis::nullability::Mode::Conservative,
@@ -392,7 +928,13 @@ fn collect_analysis(
             references.push(cached.clone());
         } else if let Some(outcome) = outcomes_by_path.get(path)
             && let Some(facts) = &outcome.facts
+            && facts
+                .plan
+                .contains(groovylint_semantics::FactPlan::TYPE_REFS)
         {
+            // Only complete reference facts may enter the project or the cache:
+            // a file parsed with declaration-only facts has no edges to offer,
+            // and caching that emptiness would hide its edges from a later run.
             references.push(facts.reference_facts());
         }
     }
@@ -433,7 +975,19 @@ fn collect_analysis(
         .collect();
     if let Some(config) = arch.as_ref() {
         let project = groovylint_arch::Project::from_parts(&root, symbols, references);
-        for finding in groovylint_arch::check(config, &project) {
+        let mode = if changed_requested && !arch_needs_full {
+            groovylint_arch::RunMode::Changed
+        } else {
+            groovylint_arch::RunMode::Full
+        };
+        let report = groovylint_arch::check_in(config, &project, mode);
+        if mode == groovylint_arch::RunMode::Changed && report.skipped_global > 0 {
+            eprintln!(
+                "arch: skipped {} global rule(s) in changed mode; run without --changed-* for the full graph",
+                report.skipped_global
+            );
+        }
+        for finding in report.findings {
             if changed_requested && !selected_set.contains(&finding.path) {
                 continue;
             }
@@ -458,6 +1012,9 @@ fn collect_analysis(
                 .push(diagnostic);
         }
     }
+    if let Some(settings) = liquibase.as_ref() {
+        append_resource_reports(&mut by_path, request, settings, &root)?;
+    }
     let mut reports: Vec<FileReport> = by_path.into_values().collect();
     for report in &mut reports {
         report.diagnostics.sort_by(|left, right| {
@@ -469,7 +1026,13 @@ fn collect_analysis(
         });
     }
     reports.sort_by(|left, right| left.source.path().cmp(right.source.path()));
-    Ok((reports, root, filter))
+    Ok(Analysis {
+        reports,
+        root,
+        filter,
+        baseline,
+        fail_on,
+    })
 }
 
 fn apply_baseline(
@@ -534,11 +1097,18 @@ fn baseline_failed(stats: Option<baseline::FilterStats>) -> bool {
     stats.is_some_and(|stats| stats.new > 0 || stats.stale > 0)
 }
 
-fn run_failed(summary: Summary, stats: Option<baseline::FilterStats>) -> bool {
+fn run_failed(
+    summary: Summary,
+    stats: Option<baseline::FilterStats>,
+    fail_on: Option<Severity>,
+) -> bool {
     if stats.is_some() {
-        baseline_failed(stats)
-    } else {
-        summary.total() > 0
+        return baseline_failed(stats);
+    }
+    match fail_on {
+        Some(Severity::Error) => summary.errors > 0,
+        Some(Severity::Warning) => summary.errors + summary.warnings > 0,
+        Some(Severity::Info) | None => summary.total() > 0,
     }
 }
 
@@ -622,6 +1192,26 @@ fn analyze_unified_file(
     })
 }
 
+/// Facts plan for one file: full facts for files whose findings are reported,
+/// declaration-only facts for the rest.
+///
+/// A changed run reports only findings in the changed files, so the reference
+/// edges of unchanged files cannot produce a reported finding; they only feed
+/// global rules (`acyclic`, `children`, `counts`), which are full-mode rules.
+/// Collecting them still costs most of the analysis time, so they are skipped.
+fn facts_plan_for(
+    plan: Option<groovylint_semantics::FactPlan>,
+    selected: bool,
+) -> Option<groovylint_semantics::FactPlan> {
+    plan.map(|plan| {
+        if selected {
+            plan
+        } else {
+            groovylint_semantics::FactPlan::SYMBOLS
+        }
+    })
+}
+
 fn parse_error(error: &groovylint_syntax::parser::ParseError) -> Diagnostic {
     Diagnostic::new(
         "ParseError",
@@ -701,18 +1291,16 @@ fn run_baseline(args: &cli::BaselineArgs) -> Result<ExitCode> {
                     args.file.display()
                 );
             }
-            let (reports, root, _) =
-                collect_analysis(&AnalysisRequest::from_analyze(&args.analysis))?;
-            let current = baseline_from_reports(&reports, &root);
+            let analysis = collect_analysis(&AnalysisRequest::from_analyze(&args.analysis))?;
+            let current = baseline_from_reports(&analysis.reports, &analysis.root);
             current.save(&args.file)?;
             eprintln!("baseline: wrote {} occurrence(s)", current.len());
             Ok(ExitCode::SUCCESS)
         }
         cli::BaselineCommand::Update(args) => {
             let base = baseline::Baseline::load(&args.file)?;
-            let (reports, root, _) =
-                collect_analysis(&AnalysisRequest::from_analyze(&args.analysis))?;
-            let current = baseline_from_reports(&reports, &root);
+            let analysis = collect_analysis(&AnalysisRequest::from_analyze(&args.analysis))?;
+            let current = baseline_from_reports(&analysis.reports, &analysis.root);
             baseline::Baseline::verify_not_grown(&base, &current)
                 .context("baseline update refuses to add debt")?;
             let pruned = base.pruned_to(&current);

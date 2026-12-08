@@ -1,6 +1,6 @@
 //! Built-in rule registry.
 
-use groovylint_semantics::FactPlan;
+use groovylint_semantics::{FactPlan, ProjectIndexNeeds};
 
 use crate::rule::{AstRule, FileRule, RuleMeta, RuleProperties, TokenRule};
 use crate::rules::unnecessary_semicolon::{
@@ -34,6 +34,16 @@ impl RuleInstanceImpl {
             Self::Ast(rule) => rule.facts(),
             Self::Token(rule) => rule.facts(),
             Self::File(rule) => rule.facts(),
+        }
+    }
+
+    /// Returns the project indexes requested by the underlying rule.
+    #[must_use]
+    pub fn project_index(&self) -> ProjectIndexNeeds {
+        match self {
+            Self::Ast(rule) => rule.project_index(),
+            Self::Token(rule) => rule.project_index(),
+            Self::File(rule) => rule.project_index(),
         }
     }
 }
@@ -94,6 +104,8 @@ impl RuleRegistry {
         descriptors.extend(crate::rules::groovyism::descriptors());
         descriptors.extend(crate::rules::size::descriptors());
         descriptors.extend(crate::rules::enhanced::descriptors());
+        descriptors.extend(crate::rules::enum_literals::descriptors());
+        descriptors.extend(crate::rules::i18n::descriptors());
 
         Self { descriptors }
     }
@@ -102,6 +114,12 @@ impl RuleRegistry {
     #[must_use]
     pub fn descriptors(&self) -> &[RuleDescriptor] {
         &self.descriptors
+    }
+
+    /// Finds a rule by canonical name or by its `CodeNarc` class name.
+    #[must_use]
+    pub fn find(&self, id: &str) -> Option<&RuleDescriptor> {
+        self.find_name(id).or_else(|| self.find_codenarc_class(id))
     }
 
     /// Finds a rule by canonical name.

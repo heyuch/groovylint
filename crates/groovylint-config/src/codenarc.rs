@@ -9,8 +9,9 @@
 //! `<ruleset-ref>` is intentionally deferred.
 
 use std::collections::BTreeMap;
-use std::fmt;
 use std::path::{Path, PathBuf};
+
+use crate::model::ConfigError;
 
 /// A `CodeNarc` rule entry.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -49,28 +50,6 @@ impl Ruleset {
             .collect()
     }
 }
-
-/// A configuration error.
-#[derive(Debug)]
-pub struct ConfigError {
-    message: String,
-}
-
-impl ConfigError {
-    fn new(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-        }
-    }
-}
-
-impl fmt::Display for ConfigError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for ConfigError {}
 
 /// Loads a `CodeNarc` XML ruleset from disk.
 pub fn load(path: &Path) -> Result<Ruleset, ConfigError> {

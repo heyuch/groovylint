@@ -1,0 +1,9 @@
+version = 1
+
+[rules]
+EnumLiteral = "warning"
+I18nText = "warning"
+
+[project.enums.visibility]
+public_modules = ["component-*"]
+shared_module_suffixes = ["-shared-models", "-client"]

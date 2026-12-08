@@ -38,6 +38,25 @@ pub fn collect_files(paths: &[PathBuf], excludes: &[String]) -> Result<Vec<PathB
     Ok(files)
 }
 
+/// Collects Liquibase changelogs under `root`: every XML below a `db-scripts`
+/// directory. Used as the context corpus for the resource rules.
+pub fn collect_changelogs(root: &Path, excludes: &[String]) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let walker = WalkBuilder::new(root).standard_filters(true).build();
+    for entry in walker {
+        let entry = entry.with_context(|| format!("failed to walk {}", root.display()))?;
+        if entry.file_type().is_some_and(|kind| kind.is_file())
+            && groovylint_resources::is_changelog_path(entry.path())
+            && !is_excluded(entry.path(), excludes)
+        {
+            files.push(entry.into_path());
+        }
+    }
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
 fn is_excluded(path: &Path, excludes: &[String]) -> bool {
     if excludes.is_empty() {
         return false;

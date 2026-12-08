@@ -1455,9 +1455,14 @@ impl Analyzer {
                 self.run_cfg(&cfg, state.clone());
                 Nullness::NonNull
             }
-            ExprKind::Cast { expr: inner, .. } => {
+            ExprKind::Cast {
+                expr: inner,
+                type_name,
+            } => {
                 let value = self.eval(inner, state);
-                if value.is_nullish() {
+                // Only a cast to a primitive unboxes: `x as List<String>` is a
+                // type check, and `null as List` is legal.
+                if value.is_nullish() && is_primitive_type(type_name) {
                     self.report(
                         inner.span,
                         "UnboxingNull",

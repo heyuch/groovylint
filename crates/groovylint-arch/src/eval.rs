@@ -28,7 +28,50 @@ pub struct ArchFinding {
 
 /// Evaluates the configured rules against a project.
 #[must_use]
+/// Whether a finding belongs to the source set its rule declares.
+///
+/// The project graph contains test declarations too (the changed-file scope of a
+/// branch includes them), but a `main`-only rule must not fire on a test
+/// application; `ArchUnit` expresses the same thing with `DO_NOT_INCLUDE_TESTS`.
+fn in_source_set(on: crate::model::SourceSet, path: &std::path::Path) -> bool {
+    let is_test = path.to_string_lossy().contains("/src/test/");
+    match on {
+        crate::model::SourceSet::Main => !is_test,
+        crate::model::SourceSet::Test => is_test,
+    }
+}
+
+/// Which input the evaluation may assume.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RunMode {
+    /// Every source file contributed symbols and edges.
+    Full,
+    /// Only the changed files and the declarations they reference are present.
+    Changed,
+}
+
+/// Findings plus what the mode made impossible to evaluate.
+pub struct ArchReport {
+    /// Findings in the evaluated rules.
+    pub findings: Vec<ArchFinding>,
+    /// Rules skipped because they need the full graph.
+    pub skipped_global: usize,
+    /// Whether structure groups were skipped because they need the full graph.
+    pub skipped_structure: bool,
+}
+
+/// Evaluates every rule; the full-graph entry point.
 pub fn check(config: &ArchConfig, project: &Project) -> Vec<ArchFinding> {
+    check_in(config, project, RunMode::Full).findings
+}
+
+/// Evaluates the rules the mode can answer.
+///
+/// In [`RunMode::Changed`] the project graph is a subset: global rules
+/// (`acyclic`, `children`, `counts`) and structure groups are skipped and
+/// reported, because a missing edge from an unchanged file would make them claim
+/// more than the input proves.
+pub fn check_in(config: &ArchConfig, project: &Project, mode: RunMode) -> ArchReport {
     let mut evaluator = Evaluator {
         config,
         project,
@@ -37,12 +80,29 @@ pub fn check(config: &ArchConfig, project: &Project) -> Vec<ArchFinding> {
         findings: Vec::new(),
         index: EdgeIndex::default(),
     };
+    let mut skipped_global = 0;
     for rule in &config.rules {
+        if mode == RunMode::Changed && !rule.scope.runs_on_changed_files() {
+            skipped_global += 1;
+            continue;
+        }
+        let start = evaluator.findings.len();
         evaluator.evaluate_rule(rule);
+        let produced: Vec<ArchFinding> = evaluator.findings.split_off(start);
+        evaluator.findings.extend(
+            produced
+                .into_iter()
+                .filter(|finding| in_source_set(rule.on, &finding.path)),
+        );
     }
-    evaluator
-        .findings
-        .extend(crate::structure::check(config, project));
+    let mut skipped_structure = false;
+    if mode == RunMode::Full {
+        evaluator
+            .findings
+            .extend(crate::structure::check(config, project));
+    } else if !config.structures.is_empty() {
+        skipped_structure = true;
+    }
     evaluator.findings.sort_by(|left, right| {
         left.path
             .cmp(&right.path)
@@ -53,7 +113,11 @@ pub fn check(config: &ArchConfig, project: &Project) -> Vec<ArchFinding> {
     // The edge table is deduplicated where it is built, so a dependency yields one
     // finding per site. Deduplicating here would hide a duplicate that the graph
     // export would still see.
-    evaluator.findings
+    ArchReport {
+        findings: evaluator.findings,
+        skipped_global,
+        skipped_structure,
+    }
 }
 
 struct Evaluator<'a> {

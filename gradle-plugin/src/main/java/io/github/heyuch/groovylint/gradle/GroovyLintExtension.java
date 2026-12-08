@@ -46,6 +46,60 @@ public abstract class GroovyLintExtension {
     public abstract RegularFileProperty getNullcheckContracts();
 
     /**
+     * Analyzer command for the lint tasks: {@code check} (default) or
+     * {@code analyze}. {@code analyze} also runs the configured architecture,
+     * nullness and project rules.
+     *
+     * @return the analyzer command
+     */
+    public abstract Property<String> getCommand();
+
+    /**
+     * XML resources to report on (files or directories), for resource rules such
+     * as Liquibase. Every changelog under the project is still read for context.
+     *
+     * @return the resource files
+     */
+    public abstract ConfigurableFileCollection getResources();
+
+    /**
+     * Git ref the aggregate `groovylint` task compares against (three-point diff),
+     * for example {@code origin/develop}.
+     *
+     * @return the optional baseline ref
+     */
+    public abstract Property<String> getChangedBaseline();
+
+    /**
+     * Git ref the aggregate task compares against (two-point diff).
+     *
+     * @return the optional ref
+     */
+    public abstract Property<String> getChangedSince();
+
+    /**
+     * Comma-separated commits the aggregate task takes its file set from.
+     *
+     * @return the optional commit list
+     */
+    public abstract Property<String> getChangedCommits();
+
+    /**
+     * Optional project index produced by `groovylint index`. When set, the task
+     * reuses it instead of rebuilding the index.
+     *
+     * @return the optional project index file
+     */
+    public abstract RegularFileProperty getProjectIndex();
+
+    /**
+     * Optional debt baseline file. Findings recorded there do not fail the task.
+     *
+     * @return the optional baseline file
+     */
+    public abstract RegularFileProperty getBaseline();
+
+    /**
      * Optional executable override, primarily for local development and tests.
      * When set, no embedded binary is extracted.
      *

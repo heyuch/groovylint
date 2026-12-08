@@ -2,13 +2,18 @@ package io.github.heyuch.groovylint.gradle;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.JarURLConnection;
+import java.net.URL;
+import java.net.URLConnection;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.jar.JarEntry;
 
 import org.gradle.api.GradleException;
 
@@ -20,7 +25,7 @@ final class NativeBinary {
         String platform = detectPlatform();
         String resource = "/META-INF/groovylint/" + platform + "/groovylint";
         Path target = temporaryDir.resolve("native")
-                .resolve(version)
+                .resolve(version + "-" + resourceStamp(platform, resource))
                 .resolve(platform)
                 .resolve("groovylint");
 
@@ -53,6 +58,28 @@ final class NativeBinary {
             return target;
         } catch (IOException exception) {
             throw new GradleException("Unable to extract the groovylint native binary", exception);
+        }
+    }
+
+    /**
+     * Cheap identity of the embedded binary, so rebuilding the same plugin version
+     * re-extracts instead of reusing a stale executable from the shared cache.
+     */
+    private static String resourceStamp(String platform, String resource) {
+        try {
+            URL url = NativeBinary.class.getResource(resource);
+            if (url == null) {
+                return platform;
+            }
+            URLConnection connection = url.openConnection();
+            if (connection instanceof JarURLConnection jar) {
+                JarEntry entry = jar.getJarEntry();
+                return entry == null ? platform : entry.getSize() + "-" + entry.getCrc();
+            }
+            Path path = Paths.get(url.toURI());
+            return Files.size(path) + "-" + Files.getLastModifiedTime(path).toMillis();
+        } catch (Exception ignored) {
+            return platform;
         }
     }
 

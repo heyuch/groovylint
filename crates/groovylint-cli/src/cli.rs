@@ -22,6 +22,8 @@ pub enum Command {
     Analyze(AnalyzeArgs),
     /// Analyze Groovy source files with `CodeNarc` rules.
     Check(CheckArgs),
+    /// Build the project-wide declaration index once, for reuse by rule runs.
+    Index(IndexArgs),
     /// Run annotation-free nullness analysis.
     Nullcheck(NullcheckArgs),
     /// Run project architecture rules.
@@ -38,7 +40,13 @@ pub struct AnalyzeArgs {
     #[arg(value_name = "PATH", default_value = ".")]
     pub paths: Vec<PathBuf>,
 
-    /// `CodeNarc` XML ruleset. Omit to disable lint rules.
+    /// Unified configuration (`groovylint.toml`). Sections for rules,
+    /// architecture and nullness select the analyzers; an XML ruleset is still
+    /// accepted and imported.
+    #[arg(long, value_name = "FILE")]
+    pub config: Option<PathBuf>,
+
+    /// `CodeNarc` XML ruleset or native configuration. Omit to disable lint rules.
     #[arg(long, value_name = "FILE")]
     pub rules: Option<PathBuf>,
 
@@ -74,6 +82,10 @@ pub struct AnalyzeArgs {
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub format: OutputFormat,
 
+    /// Lowest severity that fails the run. Defaults to any finding.
+    #[arg(long, value_enum, value_name = "SEVERITY")]
+    pub fail_on: Option<FailOnArg>,
+
     /// Number of worker threads. Defaults to available parallelism.
     #[arg(long, value_name = "N")]
     pub threads: Option<usize>,
@@ -89,6 +101,21 @@ pub struct AnalyzeArgs {
     /// Persistent symbol cache directory for architecture analysis.
     #[arg(long, value_name = "DIR")]
     pub cache_dir: Option<PathBuf>,
+
+    /// XML resources to check (files or directories), for resource rules such
+    /// as Liquibase. Every changelog under the project is still read for context.
+    #[arg(long, value_name = "PATH")]
+    pub resource: Vec<PathBuf>,
+
+    /// Reuse a project index written by `groovylint index` instead of building
+    /// one for this run.
+    #[arg(long, value_name = "FILE")]
+    pub project_index: Option<PathBuf>,
+
+    /// Project root used for module ids and the project-wide index. Defaults to
+    /// the common parent of the analyzed paths.
+    #[arg(long, value_name = "DIR")]
+    pub project_root: Option<PathBuf>,
 
     /// Restrict the analysis to files the branch changed.
     #[command(flatten)]
@@ -102,7 +129,8 @@ pub struct CheckArgs {
     #[arg(value_name = "PATH", default_value = ".")]
     pub paths: Vec<PathBuf>,
 
-    /// `CodeNarc` XML ruleset. Defaults to the vendored `CodeNarc` basic ruleset.
+    /// Unified configuration (`groovylint.toml`) or a `CodeNarc` XML ruleset.
+    /// Defaults to the vendored `CodeNarc` basic ruleset.
     #[arg(short, long, value_name = "FILE")]
     pub config: Option<PathBuf>,
 
@@ -116,6 +144,10 @@ pub struct CheckArgs {
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub format: OutputFormat,
 
+    /// Lowest severity that fails the run. Defaults to any finding.
+    #[arg(long, value_enum, value_name = "SEVERITY")]
+    pub fail_on: Option<FailOnArg>,
+
     /// Number of worker threads. Defaults to available parallelism.
     #[arg(long, value_name = "N")]
     pub threads: Option<usize>,
@@ -131,6 +163,21 @@ pub struct CheckArgs {
     /// Persistent symbol cache directory for architecture analysis.
     #[arg(long, value_name = "DIR")]
     pub cache_dir: Option<PathBuf>,
+
+    /// XML resources to check (files or directories), for resource rules such
+    /// as Liquibase. Every changelog under the project is still read for context.
+    #[arg(long, value_name = "PATH")]
+    pub resource: Vec<PathBuf>,
+
+    /// Reuse a project index written by `groovylint index` instead of building
+    /// one for this run.
+    #[arg(long, value_name = "FILE")]
+    pub project_index: Option<PathBuf>,
+
+    /// Project root used for module ids and the project-wide index. Defaults to
+    /// the common parent of the analyzed paths.
+    #[arg(long, value_name = "DIR")]
+    pub project_root: Option<PathBuf>,
 
     /// Restrict the analysis to files the branch changed.
     #[command(flatten)]
@@ -144,7 +191,8 @@ pub struct ArchArgs {
     #[arg(value_name = "PATH", default_value = ".")]
     pub paths: Vec<PathBuf>,
 
-    /// Architecture TOML configuration.
+    /// Architecture TOML configuration, or a `groovylint.toml` whose
+    /// `[architecture]` section is used.
     #[arg(short, long, value_name = "FILE")]
     pub config: PathBuf,
 
@@ -155,6 +203,10 @@ pub struct ArchArgs {
     /// Diagnostic output format.
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub format: OutputFormat,
+
+    /// Lowest severity that fails the run. Defaults to any finding.
+    #[arg(long, value_enum, value_name = "SEVERITY")]
+    pub fail_on: Option<FailOnArg>,
 
     /// Number of worker threads. Defaults to available parallelism.
     #[arg(long, value_name = "N")]
@@ -172,9 +224,38 @@ pub struct ArchArgs {
     #[arg(long, value_name = "DIR")]
     pub cache_dir: Option<PathBuf>,
 
+    /// Project root used for module ids and the project-wide index. Defaults to
+    /// the common parent of the analyzed paths.
+    #[arg(long, value_name = "DIR")]
+    pub project_root: Option<PathBuf>,
+
     /// Restrict the analysis to files the branch changed.
     #[command(flatten)]
     pub changed: ChangedArgs,
+}
+
+/// Arguments for `groovylint index`.
+#[derive(Debug, Args)]
+pub struct IndexArgs {
+    /// Files or directories to index.
+    #[arg(value_name = "PATH", default_value = ".")]
+    pub paths: Vec<PathBuf>,
+
+    /// Project root used for module ids. Defaults to the first path.
+    #[arg(long, value_name = "DIR")]
+    pub project_root: Option<PathBuf>,
+
+    /// Where to write the index file.
+    #[arg(long, value_name = "FILE")]
+    pub output: PathBuf,
+
+    /// Skip every path containing this substring. Repeatable.
+    #[arg(long, value_name = "SUBSTRING")]
+    pub exclude: Vec<String>,
+
+    /// Number of worker threads. Defaults to available parallelism.
+    #[arg(long, value_name = "N")]
+    pub threads: Option<usize>,
 }
 
 /// Arguments for `groovylint nullcheck`.
@@ -200,6 +281,11 @@ pub struct NullcheckArgs {
     #[arg(long, value_name = "FILE")]
     pub contracts: Option<PathBuf>,
 
+    /// Project root used for module ids. Defaults to the common parent of the
+    /// analyzed paths.
+    #[arg(long, value_name = "DIR")]
+    pub project_root: Option<PathBuf>,
+
     /// Only analyze classes or packages marked with `@NullMarked`/`@NonNullApi`.
     #[arg(long)]
     pub marked_only: bool,
@@ -214,6 +300,10 @@ pub struct NullcheckArgs {
         action = clap::ArgAction::Set
     )]
     pub initialization_check: bool,
+
+    /// Lowest severity that fails the run. Defaults to any finding.
+    #[arg(long, value_enum, value_name = "SEVERITY")]
+    pub fail_on: Option<FailOnArg>,
 
     /// Number of worker threads. Defaults to available parallelism.
     #[arg(long, value_name = "N")]
@@ -234,6 +324,17 @@ pub struct NullcheckArgs {
     /// Restrict the analysis to files the branch changed.
     #[command(flatten)]
     pub changed: ChangedArgs,
+}
+
+/// Lowest severity that makes a run fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum FailOnArg {
+    /// Fail on any finding.
+    Info,
+    /// Fail on warnings and errors.
+    Warning,
+    /// Fail only on errors.
+    Error,
 }
 
 /// Nullness analysis modes exposed by the CLI.
