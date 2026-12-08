@@ -16,6 +16,11 @@ use crate::rule::{
 /// The method adds no behaviour: callers can call the repository directly. The
 /// check is deliberately conservative — one `return` of a query call on a field
 /// whose declared type ends with `Repository`, preceded only by assertion calls.
+///
+/// **Coupling note.** The defaults (`*Service`, `*Repository`, `SysParamAssert`)
+/// are the reference project's conventions, not a general model. The rule may be
+/// generalized — or renamed — before other projects rely on it; see ROADMAP
+/// §7.7.
 pub struct RepositoryDelegationRule {
     class_suffixes: Vec<String>,
     repository_suffixes: Vec<String>,

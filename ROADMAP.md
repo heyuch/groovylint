@@ -803,6 +803,37 @@ target × selector × constraint model. A mapper's XML and its Java/Groovy inter
 joined later through the method name, which is the one place the two front ends should
 meet.
 
+## 7.7 Generalizing `RepositoryDelegation`
+
+`RepositoryDelegation` (0.2.2) reports a method whose body is only parameter
+assertions followed by one `return <repository>.<query>(...)`. It is useful on the
+reference monorepo, but its defaults encode that project's conventions rather than
+a general concept:
+
+- class suffixes `Service` / `ServiceImpl`;
+- a field whose declared type ends with `Repository`;
+- guard calls to `SysParamAssert` / `ParamAssert`;
+- query prefixes `load`, `get`, `find`, `query`, …
+
+The same "thin wrapper" shape occurs with clients, gateways, DAOs and other
+collaborators, and none of those names are universal. The rule should be
+refactored before another project depends on it:
+
+1. **Neutral defaults.** No class or repository naming in the default policy;
+   everything project-specific lives in the configuration.
+2. **Type, not name.** Resolve the receiver's declared type through the project
+   type index and check it against a configured interface/base type (for example
+   a repository marker), instead of a `*Repository` suffix.
+3. **Body shape, not target kind.** Generalize to "method body is exactly one
+   call, optionally preceded by validation" with the collaborator selector and
+   allowed guards supplied by configuration.
+4. **Keep it a hint.** The wrapper can be intentional (transaction boundary,
+   permission check, interface contract); the finding stays advisory.
+
+Status: kept as-is in 0.2.2 and enabled as `warning` in the reference project;
+revisit before 1.0 or when a second project starts using it. This is a
+compatibility note, not a promise to preserve the rule's name or defaults.
+
 ## 8. Non-goals and anti-goals
 
 - Do not implement Grails, Jenkins, or Spock rules.
