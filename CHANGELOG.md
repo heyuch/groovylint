@@ -7,8 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
 ### Added
 
+- `[mybatis]` mapper XML checks: forbidden statement elements (`forbid`) and
+  quoted SQL literals (`sql_literals`, with `allow_literals`), reported only for
+  `--resource`-selected files.
+- `[[liquibase.require]]`: a selected element must carry an attribute with a
+  given value, with an optional `under` parent scope and `case_insensitive`
+  comparison.
+- Architecture `fieldType` constraint: a field must have one of the accepted
+  types or a declaration kind (`kind = "enum"`), with several entries per rule.
+- Module dependency rules ignore intra-module and library references, so
+  `dependOnlyOn` describes project module dependencies.
 - Unified configuration: `groovylint.toml` selects rules (with per-rule severity
   and properties), project-wide rule settings, architecture and nullness in one
   file; `analyze --config` drives every enabled analyzer. CodeNarc XML rulesets
