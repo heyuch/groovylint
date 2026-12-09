@@ -835,6 +835,78 @@ Status: implemented in 0.3.0 as the architecture `notDelegatesTo` constraint
 type, four body shapes including assign-then-return). The old `RepositoryDelegation`
 rule has been removed; `notDelegatesTo` is the only form.
 
+## 7.8 Flow-sensitive `notReturnsNull`
+
+`notReturnsNull` (0.4.0) only reads `MethodFact.returns` and matches
+`ReturnKind::Null`, so it catches the literal:
+
+```groovy
+return null
+```
+
+It cannot see these, which are the same policy violation through a value:
+
+```groovy
+CustomerAssetPO po = load(CustomerAssetPO, id)
+return po                         // maybe-null local
+
+return mapper.find(...)           // callee may return null
+
+return condition ? null : value   // one path is null
+```
+
+The goal is a policy check over **return paths**, not source spellings: if any
+reachable `return` can be `Null` or `MaybeNull`, the method violates
+`load* must not return null`.
+
+### Proposed design
+
+1. **Reuse the nullness engine**, not a second flow analysis:
+   - intra-method CFG for locals, branches, loops, try/finally, ternaries and
+     Elvis;
+   - `@Nullable`/`@NonNull`/`@NullMarked` signatures at call boundaries, via the
+     project-wide nullness index described in §6 / `docs/NULLCHECK.md`;
+   - external/unknown calls follow the configured `unannotated` policy.
+2. **Materialize the result as a method fact**: per return path, the span and
+   `Nullness` (`Null`, `MaybeNull`, `NonNull`, `Unknown`), or a single
+   conservative `return_nullness` when per-path facts are too heavy. The arch
+   constraint then checks `Null | MaybeNull` instead of `ReturnKind::Null` and
+   can point at the offending return.
+3. **Decide the `Unknown` policy** explicitly: for a "load must not return null"
+   rule, unknown external results should probably be reported in a strict mode
+   and ignored in the migration mode; do not silently treat unknown as non-null.
+4. **Decide the `@Nullable` interaction**: an explicit `@Nullable` on the method
+   documents the null return but still violates a naming/API policy; the rule
+   should report it rather than exempt it. This is different from nullcheck,
+   which must accept `@Nullable` as a valid contract.
+5. **Placement**: either extend the arch `notReturnsNull` constraint to consume
+   the fact, or implement a policy rule in `groovylint-analysis`/`groovylint-rules`
+   if making arch depend on nullness facts is too coupling-heavy. The arch target
+   language is the better configuration surface; the fact should be produced
+   once, not recomputed per rule.
+
+### Tests / acceptance
+
+- maybe-null local from a branch (`String x = null; if (c) x = "v"; return x`);
+- maybe-null call result (`return nullableMethod()`);
+- ternary/Elvis with a null arm;
+- loop-carried maybe-null;
+- try/finally path;
+- non-null paths must not report;
+- `@Nullable` method under the load policy;
+- unknown external result under both policies;
+- multiple returns: one finding per offending path (or one per method with
+  evidence), with a stable span.
+
+### Dependencies
+
+- the annotated nullness profile and project-wide index (§6; not implemented);
+- return-path spans in method facts (currently `returns` has no per-return span);
+- agreement on the `Unknown` and `@Nullable` policies above.
+
+Status: **proposed, not implemented**. Until then `notReturnsNull` is documented
+as literal-only.
+
 ## 8. Non-goals and anti-goals
 
 - Do not implement Grails, Jenkins, or Spock rules.

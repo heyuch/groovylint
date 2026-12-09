@@ -229,9 +229,9 @@ because = "load methods must not return null"
 notReturnsNull = true
 ```
 
-The constraint sees the method's own `return` statements only; a nullable value
-returned through a call or variable is a nullness-analysis concern, not this
-constraint.
+The constraint sees the method's own literal `return null` statements only; a
+nullable value returned through a call or variable is a nullness-analysis
+concern. Making this constraint flow-sensitive is tracked in ROADMAP §7.8.
 
 `notDelegatesTo` reports methods whose whole body forwards to one collaborator.
 The method target selects the candidates, and the constraint names the delegate

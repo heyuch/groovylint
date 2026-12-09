@@ -375,6 +375,9 @@ pub enum Constraint {
     /// configured targets.
     NotDelegatesTo(DelegationSpec),
     /// Methods selected by the target must not contain a literal `return null`.
+    ///
+    /// Flow-sensitive detection of maybe-null return values is tracked in
+    /// ROADMAP §7.8.
     NotReturnsNull,
     Children(Vec<String>),
     Counts(BTreeMap<String, Count>),
