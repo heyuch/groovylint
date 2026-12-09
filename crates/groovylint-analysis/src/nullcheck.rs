@@ -1070,16 +1070,6 @@ impl Analyzer {
                         },
                     );
                 }
-                if !is_pure_method(name) {
-                    if let Some(receiver) = receiver {
-                        if let Some(path) = path_of_in(receiver, state) {
-                            state.store.invalidate_fields(&path);
-                        }
-                    } else {
-                        state.store.invalidate_fields(&AccessPath::This);
-                    }
-                    state.restore_monotonic();
-                }
                 // shortcut: a filtering closure (`findAll`/`grep`/`filter`)
                 // guarantees its predicate for every element of the result, and
                 // elements share the same parameter path, so the facts it states
@@ -1107,6 +1097,19 @@ impl Analyzer {
                         Some(value) => state.store.set(path, value),
                         None => state.store.remove(&path),
                     }
+                }
+                // The call's side effects happen after its arguments were evaluated:
+                // a field read as an argument must keep the value it had before the
+                // call, not the invalidated one.
+                if !is_pure_method(name) {
+                    if let Some(receiver) = receiver {
+                        if let Some(path) = path_of_in(receiver, state) {
+                            state.store.invalidate_fields(&path);
+                        }
+                    } else {
+                        state.store.invalidate_fields(&AccessPath::This);
+                    }
+                    state.restore_monotonic();
                 }
                 if receiver.is_none()
                     && let Some(primitives) = self

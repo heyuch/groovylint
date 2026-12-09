@@ -340,3 +340,36 @@ fn toml_value_uses_the_contract_annotation_syntax() {
         serde_json::from_slice(&output.stdout).expect("valid JSON output");
     assert_eq!(json["summary"]["total"], 0);
 }
+
+#[test]
+fn a_final_field_argument_is_not_reported_as_maybe_null() {
+    let temp = TempDir::new().expect("tempdir");
+    let file = temp.path().join("Example.groovy");
+    fs::write(
+        &file,
+        "import groovy.transform.CompileStatic\n\
+         import org.jspecify.annotations.NullMarked\n\
+         @NullMarked\n\
+         @CompileStatic\n\
+         class Example {\n\
+             private static final String ID = '15'\n\
+             private static List<String> approved() {\n\
+                 return [definition('x', ID)]\n\
+             }\n\
+             private static String definition(String first, String second) {\n\
+                 return first + second\n\
+             }\n\
+         }\n",
+    )
+    .expect("write fixture");
+
+    let output = binary()
+        .args(["nullcheck", "--format", "json", "--marked-only"])
+        .arg(&file)
+        .output()
+        .expect("run nullcheck");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let json: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("valid JSON output");
+    assert_eq!(json["summary"]["total"], 0, "{json}");
+}
