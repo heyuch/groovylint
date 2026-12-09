@@ -212,6 +212,27 @@ fieldType = [{ name = "status", kind = "enum" }]
 pins one. `returnsConstantOf = { from = ["any"] }` requires every `return` to be
 a `static final` field.
 
+`notReturnsNull = true` rejects a literal `return null` in every method selected
+by the target. It is a naming/API policy check (for example, repository `load*`
+methods), independent of the nullness analyzer:
+
+```toml
+[architecture.targets.load-method]
+type = "method"
+name = "load*"
+
+[[architecture.rule]]
+id = "load-must-not-return-null"
+target = "load-method"
+because = "load methods must not return null"
+[architecture.rule.must]
+notReturnsNull = true
+```
+
+The constraint sees the method's own `return` statements only; a nullable value
+returned through a call or variable is a nullness-analysis concern, not this
+constraint.
+
 `notDelegatesTo` reports methods whose whole body forwards to one collaborator.
 The method target selects the candidates, and the constraint names the delegate
 target(s); the delegate is matched by the receiver's declared type (resolved

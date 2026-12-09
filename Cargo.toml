@@ -14,7 +14,7 @@ members = [
 default-members = ["crates/groovylint-cli"]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.100"
 authors = ["groovylint contributors"]

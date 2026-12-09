@@ -267,6 +267,9 @@ impl Evaluator<'_> {
                 Constraint::NotDelegatesTo(spec) => {
                     self.evaluate_not_delegates_to(rule, target_type, nodes, spec);
                 }
+                Constraint::NotReturnsNull => {
+                    self.evaluate_not_returns_null(rule, target_type, nodes);
+                }
             }
         }
     }
@@ -961,6 +964,40 @@ impl Evaluator<'_> {
                     method.name, delegation.receiver, delegation.callee
                 ),
             );
+        }
+    }
+
+    fn evaluate_not_returns_null(
+        &mut self,
+        rule: &Rule,
+        target_type: TargetType,
+        nodes: &BTreeSet<String>,
+    ) {
+        if target_type != TargetType::Method {
+            return;
+        }
+        for node in nodes {
+            let Some(method) = self.method(node).cloned() else {
+                continue;
+            };
+            if !method
+                .returns
+                .iter()
+                .any(|returned| matches!(returned, ReturnKind::Null))
+            {
+                continue;
+            }
+            if let Some(class) = self.project.class(&method.owner).cloned() {
+                self.push_method(
+                    rule,
+                    &class,
+                    &method,
+                    format!(
+                        "Method '{}' returns null; this target must not return null",
+                        method.name
+                    ),
+                );
+            }
         }
     }
 

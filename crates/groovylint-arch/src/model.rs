@@ -374,6 +374,8 @@ pub enum Constraint {
     /// Methods selected by the target must not be a pure delegation to the
     /// configured targets.
     NotDelegatesTo(DelegationSpec),
+    /// Methods selected by the target must not contain a literal `return null`.
+    NotReturnsNull,
     Children(Vec<String>),
     Counts(BTreeMap<String, Count>),
     Acyclic(bool),

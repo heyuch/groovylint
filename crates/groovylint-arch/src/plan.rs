@@ -97,6 +97,7 @@ fn constraint_requirements(constraint: &Constraint) -> FactPlan {
             .union(FactPlan::CLASSES)
             .union(FactPlan::FIELDS)
             .union(FactPlan::IMPORTS),
+        Constraint::NotReturnsNull => FactPlan::METHODS.union(FactPlan::CLASSES),
         Constraint::RawReturnType(_)
         | Constraint::NotRawReturnType(_)
         | Constraint::Visibility(_) => FactPlan::METHODS,

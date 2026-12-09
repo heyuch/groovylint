@@ -558,3 +558,48 @@ notDelegatesTo = { targets = ["repository"], guards = ["SysParamAssert"], prefix
     );
     assert!(messages.iter().any(|message| message.contains("refresh")));
 }
+
+#[test]
+fn not_returns_null_reports_only_the_selected_methods() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path();
+    let sources = [
+        ("mod/build.gradle", ""),
+        (
+            "mod/src/main/groovy/com/x/OrderRepositoryImpl.groovy",
+            "package com.x\n\
+             class OrderRepositoryImpl {\n\
+                 String loadOrder() {\n\
+                     return null\n\
+                 }\n\
+                 String loadValid() {\n\
+                     return 'order'\n\
+                 }\n\
+                 String findOrder() {\n\
+                     return null\n\
+                 }\n\
+             }\n",
+        ),
+    ];
+    let project = project(root, &sources);
+    let config = parse_config(
+        r#"
+version = 1
+
+[targets]
+load-method = { type = "method", name = "load*" }
+
+[[rule]]
+id = "load-must-not-return-null"
+target = "load-method"
+because = "load methods must not return null"
+
+[rule.must]
+notReturnsNull = true
+"#,
+    )
+    .expect("config");
+    let findings = check(&config, &project);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert!(findings[0].message.contains("loadOrder"), "{findings:?}");
+}

@@ -525,6 +525,15 @@ fn parse_constraint(key: &str, value: Value, path: &str) -> Result<Constraint> {
         "returnsConstantOf" => Ok(Constraint::ReturnsConstantOf(parse_constant_spec(
             value, path,
         )?)),
+        "notReturnsNull" => {
+            if !as_bool(value, path)? {
+                return Err(ParseError::new(
+                    path,
+                    "`notReturnsNull` must be true; omit it to allow null",
+                ));
+            }
+            Ok(Constraint::NotReturnsNull)
+        }
         "fieldType" => Ok(Constraint::FieldType(parse_field_types(value, path)?)),
         "notDelegatesTo" => Ok(Constraint::NotDelegatesTo(parse_delegation_spec(
             value, path,
@@ -1479,6 +1488,7 @@ fn constraint_allowed(constraint: &Constraint, target_type: TargetType) -> bool 
         | Constraint::AllParams(_)
         | Constraint::ReturnsConstantOf(_)
         | Constraint::NotDelegatesTo(_)
+        | Constraint::NotReturnsNull
         | Constraint::Visibility(_) => target_type == TargetType::Method,
         Constraint::Children(_) | Constraint::Counts(_) | Constraint::Acyclic(_) => {
             target_type == TargetType::Module
@@ -1504,6 +1514,7 @@ fn constraint_name(constraint: &Constraint) -> &'static str {
         Constraint::AllParams(_) => "allParams",
         Constraint::Visibility(_) => "visibility",
         Constraint::ReturnsConstantOf(_) => "returnsConstantOf",
+        Constraint::NotReturnsNull => "notReturnsNull",
         Constraint::FieldType(_) => "fieldType",
         Constraint::NotDelegatesTo(_) => "notDelegatesTo",
         Constraint::Children(_) => "children",
