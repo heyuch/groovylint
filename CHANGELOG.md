@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-09
+
+### Changed
+
+- `notReturnsNull` now joins the nullness of every return path through the
+  analyzer's method summaries instead of matching only a literal `return null`.
+  Local branches, assignments, ternaries, loops, try/finally and same-file
+  annotations/contracts are covered; external calls without a contract remain
+  `Unknown` and are not reported.
+
 ## [0.4.0] - 2026-12-09
 
 ### Added

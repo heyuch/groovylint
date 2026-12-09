@@ -334,6 +334,19 @@ struct Analysis {
     fail_on: Option<Severity>,
 }
 
+/// Maps the analyzer's lattice value to the architecture-facing summary.
+fn arch_return_nullness(
+    value: groovylint_analysis::nullability::Nullness,
+) -> groovylint_arch::ReturnNullness {
+    use groovylint_analysis::nullability::Nullness;
+    match value {
+        Nullness::NonNull => groovylint_arch::ReturnNullness::NonNull,
+        Nullness::MaybeNull => groovylint_arch::ReturnNullness::MaybeNull,
+        Nullness::Null => groovylint_arch::ReturnNullness::Null,
+        Nullness::Unknown => groovylint_arch::ReturnNullness::Unknown,
+    }
+}
+
 /// Maps the CLI spelling to the severity type.
 /// Runs the resource rules over every changelog of the project and keeps the
 /// findings of the selected files.
@@ -939,6 +952,9 @@ fn collect_analysis(request: &AnalysisRequest) -> Result<Analysis> {
         .cloned()
         .collect();
 
+    let collect_returns = arch
+        .as_ref()
+        .is_some_and(groovylint_arch::ArchConfig::needs_return_nullness);
     let outcomes = pool.install(|| {
         parse_files
             .par_iter()
@@ -964,6 +980,7 @@ fn collect_analysis(request: &AnalysisRequest) -> Result<Analysis> {
                     null.and_then(|null| null.contracts.as_deref()),
                     null_options,
                     null.is_some_and(|null| null.marked_only),
+                    collect_returns,
                     &root,
                 )
             })
@@ -1026,6 +1043,20 @@ fn collect_analysis(request: &AnalysisRequest) -> Result<Analysis> {
             Err(error) => eprintln!("warning: failed to write fact cache: {error:#}"),
         }
     }
+    let mut return_nullness = BTreeMap::new();
+    for outcome in outcomes_by_path.values() {
+        let Some(facts) = &outcome.facts else {
+            continue;
+        };
+        for class in &facts.classes {
+            for method in &class.methods {
+                let span = (method.span.start, method.span.end);
+                if let Some(value) = outcome.return_nullness.get(&span).copied() {
+                    return_nullness.insert(method.id(), arch_return_nullness(value));
+                }
+            }
+        }
+    }
     let mut by_path: BTreeMap<PathBuf, FileReport> = outcomes_by_path
         .into_values()
         .filter(|outcome| selected_set.contains(outcome.source.path()))
@@ -1040,7 +1071,8 @@ fn collect_analysis(request: &AnalysisRequest) -> Result<Analysis> {
         })
         .collect();
     if let Some(config) = arch.as_ref() {
-        let project = groovylint_arch::Project::from_parts(&root, symbols, references);
+        let mut project = groovylint_arch::Project::from_parts(&root, symbols, references);
+        project.set_method_return_nullness(return_nullness);
         let mode = if changed_requested && !arch_needs_full {
             groovylint_arch::RunMode::Changed
         } else {
@@ -1198,6 +1230,8 @@ struct UnifiedFileOutcome {
     source: SourceFile,
     diagnostics: Vec<Diagnostic>,
     facts: Option<groovylint_semantics::FileFacts>,
+    /// Method declaration span -> joined return nullness.
+    return_nullness: BTreeMap<(usize, usize), groovylint_analysis::nullability::Nullness>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1211,6 +1245,7 @@ fn analyze_unified_file(
     contracts_path: Option<&Path>,
     null_options: groovylint_analysis::nullcheck::Options,
     marked_only: bool,
+    collect_returns: bool,
     root: &Path,
 ) -> Result<UnifiedFileOutcome> {
     let text =
@@ -1223,6 +1258,7 @@ fn analyze_unified_file(
                 source,
                 diagnostics: vec![parse_error(&error)],
                 facts: None,
+                return_nullness: BTreeMap::new(),
             });
         }
     };
@@ -1257,10 +1293,30 @@ fn analyze_unified_file(
         )?);
     }
 
+    let return_nullness = if collect_returns {
+        let defaults = package_defaults(path);
+        let contracts = groovylint_analysis::contracts::registry_with_defaults(
+            &parsed.script,
+            contracts_path,
+            defaults,
+        )
+        .map_err(|error| anyhow::anyhow!("cannot build nullness contracts: {error}"))?;
+        groovylint_analysis::nullcheck::method_return_nullness(
+            &parsed.script,
+            null_mode,
+            contracts,
+            defaults,
+            null_options,
+        )
+    } else {
+        BTreeMap::new()
+    };
+
     Ok(UnifiedFileOutcome {
         source,
         diagnostics,
         facts,
+        return_nullness,
     })
 }
 

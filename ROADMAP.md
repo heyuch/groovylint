@@ -904,8 +904,14 @@ reachable `return` can be `Null` or `MaybeNull`, the method violates
 - return-path spans in method facts (currently `returns` has no per-return span);
 - agreement on the `Unknown` and `@Nullable` policies above.
 
-Status: **proposed, not implemented**. Until then `notReturnsNull` is documented
-as literal-only.
+Status: **partially implemented in 0.4.1**. The constraint now consumes the
+analyzer's joined per-method return nullness: local branches, assignments,
+ternaries, loops, try/finally, and same-file annotations/contracts are covered;
+a literal `return null` remains the fallback when no summary is available.
+Still pending: the project-wide annotated index (cross-file `@Nullable`),
+per-return spans/evidence, and the explicit `Unknown`/`@Nullable` policy
+decisions. Until then external calls without a contract are `Unknown` and are
+not reported.
 
 ## 8. Non-goals and anti-goals
 

@@ -7,7 +7,7 @@
 //! in inferred mode, possible) null dereferences. It intentionally does not
 //! read annotations or infer cross-method contracts yet.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use groovylint_core::Span;
 use groovylint_syntax::ast::{
@@ -98,38 +98,67 @@ pub fn analyze_with_options(
     analyzer.finish()
 }
 
+/// The joined nullness of every return path of each method.
+///
+/// Keys are the method declaration spans (`start`, `end`). A method with one
+/// `return null` path and one non-null path has `MaybeNull`; a method whose
+/// returns are all non-null has `NonNull`. Call results without a contract are
+/// `Unknown` and are left to the caller's policy.
+#[must_use]
+pub fn method_return_nullness(
+    script: &Script,
+    mode: Mode,
+    contracts: ContractRegistry,
+    defaults: Defaults,
+    options: Options,
+) -> BTreeMap<(usize, usize), Nullness> {
+    let mut analyzer = Analyzer::new(mode, contracts, defaults, options);
+    analyzer.collect_returns = true;
+    analyzer.analyze_script(script);
+    analyzer.return_nullness
+}
+
 struct Analyzer {
     mode: Mode,
     options: Options,
     findings: Vec<Finding>,
     seen: BTreeSet<(usize, usize, &'static str)>,
-    summaries: std::collections::BTreeMap<(String, usize), Nullness>,
+    summaries: BTreeMap<(String, usize), Nullness>,
     contracts: ContractRegistry,
     return_expectation: Option<Nullness>,
-    param_requirements: std::collections::BTreeMap<(String, usize), Vec<usize>>,
+    param_requirements: BTreeMap<(String, usize), Vec<usize>>,
     /// Worklist steps spent by the last analysis, used by regression tests.
     worklist_iterations: usize,
     collect_required: bool,
     param_names: Vec<String>,
     required_params: BTreeSet<usize>,
-    getters: std::collections::BTreeMap<String, Nullness>,
-    primitive_params: std::collections::BTreeMap<(String, usize), Vec<bool>>,
+    getters: BTreeMap<String, Nullness>,
+    primitive_params: BTreeMap<(String, usize), Vec<bool>>,
     return_primitive: bool,
     defaults: Defaults,
+    /// Record the joined nullness of every method return path.
+    collect_returns: bool,
+    /// Method declaration span -> joined return nullness.
+    return_nullness: BTreeMap<(usize, usize), Nullness>,
+    /// Span of the method currently being analyzed.
+    current_method_span: Option<(usize, usize)>,
+    /// Depth of closure CFGs; a `return` inside a closure is not a method
+    /// return.
+    closure_depth: usize,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct State {
     store: Store,
-    closures: std::collections::BTreeMap<AccessPath, Nullness>,
+    closures: BTreeMap<AccessPath, Nullness>,
     fields: BTreeSet<String>,
     locals: BTreeSet<String>,
-    local_expectations: std::collections::BTreeMap<String, Nullness>,
-    local_types: std::collections::BTreeMap<String, String>,
-    field_expectations: std::collections::BTreeMap<String, Nullness>,
+    local_expectations: BTreeMap<String, Nullness>,
+    local_types: BTreeMap<String, String>,
+    field_expectations: BTreeMap<String, Nullness>,
     monotonic_fields: BTreeSet<String>,
     monotonic_nonnull: BTreeSet<String>,
-    local_element_nullness: std::collections::BTreeMap<String, Nullness>,
+    local_element_nullness: BTreeMap<String, Nullness>,
     nonempty: BTreeSet<AccessPath>,
     map_nullable: BTreeSet<String>,
     map_entry_nullable: BTreeSet<String>,
@@ -142,15 +171,15 @@ impl State {
         store.set(AccessPath::This, Nullness::NonNull);
         Self {
             store,
-            closures: std::collections::BTreeMap::new(),
+            closures: BTreeMap::new(),
             fields: BTreeSet::new(),
             locals: BTreeSet::new(),
-            local_expectations: std::collections::BTreeMap::new(),
-            local_types: std::collections::BTreeMap::new(),
-            field_expectations: std::collections::BTreeMap::new(),
+            local_expectations: BTreeMap::new(),
+            local_types: BTreeMap::new(),
+            field_expectations: BTreeMap::new(),
             monotonic_fields: BTreeSet::new(),
             monotonic_nonnull: BTreeSet::new(),
-            local_element_nullness: std::collections::BTreeMap::new(),
+            local_element_nullness: BTreeMap::new(),
             nonempty: BTreeSet::new(),
             map_nullable: BTreeSet::new(),
             map_entry_nullable: BTreeSet::new(),
@@ -313,7 +342,7 @@ impl State {
         // A variable can be declared with different types on different paths
         // (two `for` loops reusing one name). The merged state only keeps a type
         // both paths agree on, which keeps the join commutative and idempotent.
-        let mut local_types = std::collections::BTreeMap::new();
+        let mut local_types = BTreeMap::new();
         for (name, type_name) in &self.local_types {
             if other.local_types.get(name) == Some(type_name) {
                 local_types.insert(name.clone(), type_name.clone());
@@ -344,7 +373,7 @@ impl State {
             local_expectations,
             local_types,
             field_expectations: {
-                let mut expectations = std::collections::BTreeMap::new();
+                let mut expectations = BTreeMap::new();
                 for (name, value) in &self.field_expectations {
                     if other.field_expectations.get(name) == Some(value) {
                         expectations.insert(name.clone(), *value);
@@ -370,18 +399,22 @@ impl Analyzer {
             options,
             findings: Vec::new(),
             seen: BTreeSet::new(),
-            summaries: std::collections::BTreeMap::new(),
+            summaries: BTreeMap::new(),
             contracts,
             return_expectation: None,
-            param_requirements: std::collections::BTreeMap::new(),
+            param_requirements: BTreeMap::new(),
             worklist_iterations: 0,
             collect_required: false,
             param_names: Vec::new(),
             required_params: BTreeSet::new(),
-            getters: std::collections::BTreeMap::new(),
-            primitive_params: std::collections::BTreeMap::new(),
+            getters: BTreeMap::new(),
+            primitive_params: BTreeMap::new(),
             return_primitive: false,
             defaults,
+            collect_returns: false,
+            return_nullness: BTreeMap::new(),
+            current_method_span: None,
+            closure_depth: 0,
         }
     }
 
@@ -794,6 +827,8 @@ impl Analyzer {
             } else {
                 None
             });
+        let previous_span = self.current_method_span;
+        self.current_method_span = Some((method.span.start, method.span.end));
         self.run_cfg(
             &cfg,
             if params_marked {
@@ -805,6 +840,7 @@ impl Analyzer {
             .with_field_expectations(expectations)
             .with_monotonic(monotonic),
         );
+        self.current_method_span = previous_span;
         self.return_expectation = previous;
     }
 
@@ -950,6 +986,15 @@ impl Analyzer {
                 if let Some(value) = value {
                     let mut state = state.clone();
                     let returned = self.eval(value, &mut state);
+                    if self.collect_returns
+                        && self.closure_depth == 0
+                        && let Some(span) = self.current_method_span
+                    {
+                        self.return_nullness
+                            .entry(span)
+                            .and_modify(|existing| *existing = existing.join(returned))
+                            .or_insert(returned);
+                    }
                     if self.return_primitive && returned.is_nullish() {
                         self.report(
                             value.span,
@@ -1455,7 +1500,9 @@ impl Analyzer {
             }
             ExprKind::Closure { body, .. } => {
                 let cfg = build_closure(body);
+                self.closure_depth += 1;
                 self.run_cfg(&cfg, state.clone());
+                self.closure_depth -= 1;
                 Nullness::NonNull
             }
             ExprKind::Cast {

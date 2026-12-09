@@ -374,10 +374,11 @@ pub enum Constraint {
     /// Methods selected by the target must not be a pure delegation to the
     /// configured targets.
     NotDelegatesTo(DelegationSpec),
-    /// Methods selected by the target must not contain a literal `return null`.
+    /// Methods selected by the target must not return null.
     ///
-    /// Flow-sensitive detection of maybe-null return values is tracked in
-    /// ROADMAP §7.8.
+    /// Uses the analyzer's joined return nullness when available and falls back
+    /// to a literal `return null` fact. Cross-file annotation summaries are
+    /// tracked in ROADMAP §7.8.
     NotReturnsNull,
     Children(Vec<String>),
     Counts(BTreeMap<String, Count>),
@@ -473,6 +474,17 @@ impl ArchConfig {
     #[must_use]
     pub fn needs_full_graph(&self) -> bool {
         !self.structures.is_empty()
+    }
+
+    /// Returns whether any rule needs the analyzer's return nullness.
+    #[must_use]
+    pub fn needs_return_nullness(&self) -> bool {
+        self.rules.iter().any(|rule| {
+            rule.must
+                .constraints
+                .iter()
+                .any(|constraint| matches!(constraint, Constraint::NotReturnsNull))
+        })
     }
 
     /// Returns the number of rules that cannot run on a changed-files subset.

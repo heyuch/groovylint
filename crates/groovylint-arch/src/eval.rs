@@ -14,7 +14,7 @@ use crate::model::{
     PackagePredicate, PatternList, Rule, Severity as ArchSeverity, Target, TargetRef, TargetType,
     TypeValue, Visibility,
 };
-use crate::project::{Edge, Project};
+use crate::project::{Edge, Project, ReturnNullness};
 
 /// One architecture finding.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -980,20 +980,33 @@ impl Evaluator<'_> {
             let Some(method) = self.method(node).cloned() else {
                 continue;
             };
-            if !method
+            let literal_null = method
                 .returns
                 .iter()
-                .any(|returned| matches!(returned, ReturnKind::Null))
-            {
+                .any(|returned| matches!(returned, ReturnKind::Null));
+            let flow = self
+                .project
+                .method_return_nullness
+                .get(&method.id())
+                .copied();
+            let reason = match flow {
+                Some(ReturnNullness::Null) => Some("returns null"),
+                Some(ReturnNullness::MaybeNull) => Some("may return null"),
+                Some(ReturnNullness::NonNull | ReturnNullness::Unknown) | None if literal_null => {
+                    Some("returns null")
+                }
+                Some(ReturnNullness::NonNull | ReturnNullness::Unknown) | None => None,
+            };
+            let Some(reason) = reason else {
                 continue;
-            }
+            };
             if let Some(class) = self.project.class(&method.owner).cloned() {
                 self.push_method(
                     rule,
                     &class,
                     &method,
                     format!(
-                        "Method '{}' returns null; this target must not return null",
+                        "Method '{}' {reason}; this target must not return null",
                         method.name
                     ),
                 );

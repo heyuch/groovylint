@@ -229,9 +229,13 @@ because = "load methods must not return null"
 notReturnsNull = true
 ```
 
-The constraint sees the method's own literal `return null` statements only; a
-nullable value returned through a call or variable is a nullness-analysis
-concern. Making this constraint flow-sensitive is tracked in ROADMAP §7.8.
+The constraint joins the nullness of every return path using the analyzer's
+method summaries: local branches, assignments, ternaries, and annotated or
+contracted callees are considered. A method whose return can be `Null` or
+`MaybeNull` is reported. External calls without a contract are `Unknown` and are
+not reported; a literal `return null` is still detected when no summary is
+available. Cross-file annotation summaries and per-return spans are tracked in
+ROADMAP §7.8.
 
 `notDelegatesTo` reports methods whose whole body forwards to one collaborator.
 The method target selects the candidates, and the constraint names the delegate

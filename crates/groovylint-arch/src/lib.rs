@@ -48,4 +48,4 @@ pub use model::{
 };
 pub use parse::parse;
 pub use plan::fact_plan;
-pub use project::Project;
+pub use project::{Project, ReturnNullness};

@@ -10,6 +10,19 @@ use crate::facts::{
     ReferenceFact, ReferenceKind,
 };
 
+/// The nullness of a method's return paths, supplied by the analyzer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReturnNullness {
+    /// Every return path is non-null.
+    NonNull,
+    /// At least one return path may be null.
+    MaybeNull,
+    /// At least one return path is definitely null.
+    Null,
+    /// The analysis had no usable information (external or dynamic value).
+    Unknown,
+}
+
 /// A Gradle module (or a directory-derived module when no build file exists).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ModuleFact {
@@ -44,6 +57,11 @@ pub struct Project {
     pub ambiguous_classes: BTreeSet<String>,
     pub edges: Vec<Edge>,
     pub files: BTreeMap<PathBuf, FileFacts>,
+    /// Per-method return nullness, keyed by `MethodFact::id()`.
+    ///
+    /// Built by the caller from the nullness analyzer; absent entries fall back
+    /// to the literal `return null` facts.
+    pub method_return_nullness: BTreeMap<String, ReturnNullness>,
     /// Package to module, resolved once: a package is looked up for every edge a
     /// `self:` dependency is evaluated against, and finding it by scanning the
     /// classes made that a full pass over the project per edge.
@@ -51,6 +69,11 @@ pub struct Project {
 }
 
 impl Project {
+    /// Sets the per-method return nullness map.
+    pub fn set_method_return_nullness(&mut self, values: BTreeMap<String, ReturnNullness>) {
+        self.method_return_nullness = values;
+    }
+
     /// Builds an index from already-extracted file facts.
     #[must_use]
     #[allow(clippy::needless_pass_by_value)]
