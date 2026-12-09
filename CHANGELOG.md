@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-09
+
+### Fixed
+
+- Nullness analysis now evaluates a call's arguments before invalidating the
+  caller's fields. A `final` field passed as an argument was reported as
+  `PossibleNullArgument` because the invalidation ran first.
+
 ### Removed
 
 - `RepositoryDelegation`; the architecture `notDelegatesTo` constraint replaces
